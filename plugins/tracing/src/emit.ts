@@ -1,3 +1,4 @@
+import { SpanStatusCode } from "@opentelemetry/api";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
 import type { Config } from "./config.js";
 import { imagePolicy, textPolicy } from "./content.js";
@@ -15,6 +16,8 @@ import { debugLog } from "./util.js";
 
 // Paranoia guard only; the visited-set is the real recursion bound.
 const STACK_GUARD = 32;
+
+const failedSpanKey = (spanId: string): string => `${spanId}:error`;
 
 export type Deps = {
   /** Where the hook sends its spans; shut down once every request has been answered. */
@@ -51,12 +54,14 @@ async function emitTurnTree(
     if (!span.complete) continue;
     // The trace root (AGENT, no parent) is re-emitted on every hook so the trace
     // is named "Codex Turn" from the first span (not the first LLM step's model
-    // name) and its end-time/output refine as the turn progresses (backend keeps
-    // the latest version of a span id). All other spans dedup via the sidecar.
+    // name) and its end-time/output refine as the turn progresses. Tool spans
+    // can also be upgraded to ERROR if a later hook sees a background exit.
     const isTraceRoot = span.parentSpanId === null;
-    if (already.has(span.spanId) && !isTraceRoot) continue;
+    const key = span.failed ? failedSpanKey(span.spanId) : span.spanId;
+    if (already.has(key) && !isTraceRoot) continue;
     emitSpan(tracing, span);
     already.add(span.spanId);
+    if (span.failed) already.add(key);
     n++;
   }
 
@@ -198,11 +203,17 @@ async function emitSession(
   } finally {
     try {
       await tracing.shutdown();
+      let failed: Set<string> | undefined;
+      for (const span of tracing.spans) {
+        if (span.status.code === SpanStatusCode.ERROR) (failed ??= new Set()).add(span.spanContext().spanId);
+      }
       // Each request's spans are recorded as soon as it is accepted, so a hook killed
       // at Codex's deadline keeps what it delivered and the next hook sends only the rest.
       await sendInRequests(exporter, tracing.spans, {
         maxBytes: config.maxRequestBytes, stillHeld: lock.held,
-        onDelivered: (ids) => markSpansEmitted(transcript, ids),
+        onDelivered: (ids) => markSpansEmitted(transcript, failed
+          ? ids.flatMap((id) => failed?.has(id) ? [id, failedSpanKey(id)] : id)
+          : ids),
       });
     } finally {
       await exporter.shutdown();

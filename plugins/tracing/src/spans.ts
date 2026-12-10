@@ -1,10 +1,10 @@
-import { ROOT_CONTEXT, type SpanContext, SpanKind, TraceFlags, trace } from "@opentelemetry/api";
+import { ROOT_CONTEXT, type SpanContext, SpanKind, SpanStatusCode, TraceFlags, trace } from "@opentelemetry/api";
 import { type ContentPolicy, textPolicy } from "./content.js";
 import type { Tracing } from "./exporter.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { SDK_NAME, SDK_VERSION } from "./sdk.js";
 import { mapUsage } from "./tokens.js";
-import type { ModelStep, SessionMeta, ToolCall, Turn } from "./types.js";
+import { isFailedToolStatus, type ModelStep, type SessionMeta, type ToolCall, type Turn } from "./types.js";
 import { str, truncate } from "./util.js";
 
 // The trace title. Used as the root span name AND as path[0] on every span so
@@ -36,6 +36,7 @@ export type EmittableSpan = {
   startTime: number;
   endTime: number;
   attributes: SpanAttrs;
+  failed?: boolean;
   complete: boolean;
 };
 
@@ -213,6 +214,7 @@ function planToolSpan(
     // the output, images included, comes only with the item. A call whose output
     // never comes, as in an interrupted turn, goes out once its turn is over.
     attributes: attrs, complete: tc.outputItemSeen === true || turnOver,
+    ...(isFailedToolStatus(tc.status) ? { failed: true } : {}),
   };
 }
 
@@ -234,5 +236,6 @@ export function emitSpan(tracing: Tracing, s: EmittableSpan): void {
   const span = tracing.tracer.startSpan(
     s.name, { startTime: s.startTime, kind: KIND[s.kind], attributes: s.attributes }, ctx,
   );
+  if (s.failed) span.setStatus({ code: SpanStatusCode.ERROR });
   span.end(s.endTime);
 }

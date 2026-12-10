@@ -1,7 +1,8 @@
 import * as fs from "node:fs/promises";
 import { isImageDataUrl } from "./images.js";
-import type {
-  EventMsgPayload, ModelStep, ResponseItem, RolloutLine, SessionMeta, SubagentRef, ToolCall, Turn, TurnContextPayload,
+import {
+  isFailedToolStatus, type EventMsgPayload, type ModelStep, type ResponseItem, type RolloutLine,
+  type SessionMeta, type SubagentRef, type ToolCall, type ToolResult, type Turn, type TurnContextPayload,
 } from "./types.js";
 
 export async function readRollout(file: string): Promise<RolloutLine[]> {
@@ -31,16 +32,45 @@ function toolKindFromEndEvent(eventType: string): string {
   return "unknown";
 }
 
-function extractToolError(p: EventMsgPayload): string | undefined {
+function extractToolError(p: ToolResult): string | undefined {
   if (p.error != null || p.codex_error_info != null) {
     return JSON.stringify(p.error ?? p.codex_error_info);
   }
-  const parts = ([p.stdout, p.stderr] as Array<string | undefined>).filter(Boolean) as string[];
+  const parts = [p.stdout, p.stderr].filter((part) => typeof part === "string" && part.length > 0);
   if (parts.length) return parts.join("\n");
-  if (p.aggregated_output != null) return p.aggregated_output;
+  if (typeof p.aggregated_output === "string") return p.aggregated_output;
   if (typeof p.exit_code === "number") return `Exit code: ${p.exit_code}`;
   return undefined;
 }
+
+function completedToolKind(itemType: string | undefined): string | undefined {
+  if (itemType === "CommandExecution") return "exec";
+  if (itemType === "FileChange") return "patch";
+  if (itemType === "McpToolCall") return "mcp";
+  if (itemType === "DynamicToolCall") return "dynamic";
+  return undefined;
+}
+
+function applyToolResult(tc: ToolCall | undefined, kind: string, p: ToolResult, at: number): void {
+  if (!tc) return;
+  tc.kind = kind;
+  const exitCode = typeof p.exit_code === "number" ? p.exit_code : undefined;
+  const mcp = kind === "mcp" ? p.result : undefined;
+  if (exitCode !== undefined) tc.exitCode = exitCode;
+  if (typeof p.status === "string") tc.status = p.status;
+  if (!isFailedToolStatus(tc.status) && (
+    (kind === "exec" && exitCode !== undefined && exitCode !== 0)
+    || (kind === "patch" && p.success === false)
+    || (mcp?.isError === true || mcp?.Ok?.isError === true || typeof mcp?.Err === "string")
+  )) tc.status = "failed";
+  if (tc.awaitingExit || tc.endTime === undefined) tc.endTime = at;
+  tc.awaitingExit = false;
+  if (tc.output === undefined) tc.output = p.aggregated_output ?? p.stdout;
+  if (isFailedToolStatus(tc.status)) tc.error ??= extractToolError(p) ?? mcp?.Err;
+}
+
+// Codex generates this header before stdout, even when exec_command_end is absent.
+const EXEC_RESULT_HEADER = /^(?:Chunk ID: [^\r\n]+\r?\n)?Wall time: \d+(?:\.\d+)? seconds\r?\n(?:Process exited with code (-?\d+)|Process running with session ID (\d+))\r?\n(?:Original token count: \d+\r?\n)?Output:(?:\r?\n|$)/;
 
 function reasoningText(p: { summary?: unknown[]; content?: unknown }): string | undefined {
   const parts: string[] = [];
@@ -116,10 +146,12 @@ function addSubagent(t: Turn, ref: SubagentRef): void {
 export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; turns: Turn[] } {
   let sessionMeta: SessionMeta = { sessionId: "" };
   let sawSessionMeta = false;
+  let paginated = false;
   const turns: Turn[] = [];
   let turn: Turn | undefined;
   let step: ModelStep | undefined;
   const toolsByCallId = new Map<string, ToolCall>();
+  const awaitingExit = new Map<string, ToolCall>();
   const userInputFallback = new Map<Turn, string>();
   const authoritativeUserInputs = new Map<Turn, Set<string>>();
   // call_ids of spawn_agent tool calls, so we can read the child thread id from
@@ -151,6 +183,8 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
       // A forked child rollout copies its parent's session_meta after its own; keep the first.
       if (sawSessionMeta) continue;
       sawSessionMeta = true;
+      const meta = line.payload;
+      paginated = typeof meta === "object" && meta !== null && "history_mode" in meta && meta.history_mode === "paginated";
       sessionMeta = {
         sessionId: (line.payload as { id: string }).id,
         cwd: (line.payload as { cwd?: string }).cwd,
@@ -198,6 +232,18 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
             const { agent_thread_id: threadId, id: spawnCallId } = p.item;
             if (typeof threadId === "string" && typeof spawnCallId === "string") addSubagent(turn, { threadId, spawnCallId });
           }
+          if (turn && typeof p.item?.id === "string") {
+            const kind = completedToolKind(p.item.type);
+            if (kind) {
+              const key = `${p.turn_id}\0${p.item.id}`;
+              // Background commands can finish after their originating turn.
+              const pending = awaitingExit.get(key);
+              const tool = pending ?? (p.turn_id == null || p.turn_id === turn.turnId
+                ? toolsByCallId.get(p.item.id) : undefined);
+              applyToolResult(tool, kind, p.item, at);
+              if (pending) awaitingExit.delete(key);
+            }
+          }
           break;
         case "sub_agent_activity":
           // Codex 0.166+, legacy history: the spawn's call_id is the event_id.
@@ -236,15 +282,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
             addSubagent(turn, ref);
           }
           if (turn && p.type.endsWith("_end") && typeof p.call_id === "string") {
-            const tc = toolsByCallId.get(p.call_id);
-            if (tc) {
-              tc.kind = toolKindFromEndEvent(p.type);
-              if (typeof p.status === "string") tc.status = p.status;
-              if (typeof p.exit_code === "number") tc.exitCode = p.exit_code;
-              if (!tc.endTime) tc.endTime = at;
-              if (tc.output === undefined) tc.output = p.aggregated_output ?? p.stdout;
-              if (p.status === "failed" || p.status === "declined") tc.error = extractToolError(p);
-            }
+            applyToolResult(toolsByCallId.get(p.call_id), toolKindFromEndEvent(p.type), p, at);
           }
       }
       continue;
@@ -256,7 +294,21 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
         // Tool output can arrive after token_count closed the step; never open a new
         // step for it — just attach to the toolCall recorded in its original step.
         const tc = toolsByCallId.get(p.call_id);
-        if (tc) { tc.endTime = at; tc.output = p.output; tc.outputItemSeen = true; }
+        if (tc) {
+          tc.endTime = at;
+          tc.output = p.output;
+          tc.outputItemSeen = true;
+          if (tc.kind === undefined && (tc.name === "exec_command" || tc.name === "write_stdin")
+            && typeof p.output === "string") {
+            const header = EXEC_RESULT_HEADER.exec(p.output);
+            if (header?.[1] !== undefined) {
+              applyToolResult(tc, "exec", { exit_code: Number(header[1]) }, at);
+            } else if (header?.[2] && paginated && tc.name === "exec_command" && turn.turnId) {
+              tc.awaitingExit = true;
+              awaitingExit.set(`${turn.turnId}\0${tc.callId}`, tc);
+            }
+          }
+        }
         // spawn_agent's output carries the child thread id: {"agent_id":"...."}.
         // Record it (with the spawn tool's call_id) so the subagent's spans nest
         // under this spawn_agent TOOL span, in the same trace.
