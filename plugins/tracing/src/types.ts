@@ -52,7 +52,24 @@ export type TokenUsage = {
   reasoning_output_tokens?: number;
 };
 
-export type EventMsgPayload = {
+export type ToolResult = {
+  status?: string;
+  exit_code?: number;
+  success?: boolean;
+  stdout?: string;
+  stderr?: string;
+  aggregated_output?: string;
+  error?: unknown;
+  codex_error_info?: unknown;
+  // Modern MCP items contain the result directly; legacy events wrap it in Result.
+  result?: { isError?: boolean; Ok?: { isError?: boolean }; Err?: string } | null;
+};
+
+export function isFailedToolStatus(status: string | undefined): boolean {
+  return status === "failed" || status === "declined";
+}
+
+export type EventMsgPayload = ToolResult & {
   type: string;
   turn_id?: string | null;
   call_id?: string;
@@ -63,15 +80,7 @@ export type EventMsgPayload = {
   last_agent_message?: string | null;
   info?: { total_token_usage?: TokenUsage; last_token_usage?: TokenUsage; model_context_window?: number } | null;
   /** item_completed */
-  item?: { type?: string; content?: MessageContentPart[]; [key: string]: unknown } | null;
-  // *_end event fields
-  status?: string;
-  exit_code?: number;
-  stdout?: string;
-  stderr?: string;
-  aggregated_output?: string;
-  error?: unknown;
-  codex_error_info?: unknown;
+  item?: (ToolResult & { id?: string; type?: string; content?: MessageContentPart[]; [key: string]: unknown }) | null;
   [key: string]: unknown;
 };
 
@@ -92,8 +101,10 @@ export type ToolCall = {
   output?: unknown;
   /** The function_call_output / custom_tool_call_output item was read. */
   outputItemSeen?: boolean;
+  /** A paginated command yielded output but has not exited yet. */
+  awaitingExit?: boolean;
   error?: string;
-  // enriched from *_end event_msg
+  // enriched from completion events
   kind?: string;
   status?: string;
   exitCode?: number;

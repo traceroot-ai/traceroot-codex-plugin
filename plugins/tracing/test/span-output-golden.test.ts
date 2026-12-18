@@ -16,7 +16,9 @@ describe("planned spans for every rollout fixture", () => {
   const cases = GOLDEN_FIXTURES.flatMap((f) => Object.keys(GOLDEN_CONTEXTS).map((c) => [f, c] as const));
 
   it.each(cases)("%s (%s context) matches the pinned output", async (fixture, context) => {
-    const spans = await planFixture(fixture, GOLDEN_CONTEXTS[context]!);
+    // Tool failures now carry a status tested at export; the other fields are still pinned.
+    const spans = (await planFixture(fixture, GOLDEN_CONTEXTS[context]!))
+      .map(({ failed: _failed, ...span }) => span);
     const expected = withCurrentSdkVersion(golden[fixture]![context]);
     expect(spans).toEqual(expected);
     expect(JSON.stringify(spans)).toBe(JSON.stringify(expected));

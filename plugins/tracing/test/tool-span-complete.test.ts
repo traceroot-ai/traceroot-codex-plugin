@@ -4,6 +4,7 @@
  * and only then records the output item, which carries the output and its images.
  * A span sent at the end event would be marked sent and never sent again.
  */
+import { SpanStatusCode } from "@opentelemetry/api";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -123,5 +124,75 @@ describe("a subagent's tool call still running when the parent's turn ends", () 
     const ls = tools(mem).filter((s) => s.spanContext().spanId === lsSpanId);
     expect(ls).toHaveLength(1);
     expect(String(ls[0]!.attributes[OUTPUT])).toContain("file.txt");
+  });
+});
+
+describe("exported tool status", () => {
+  it.each([
+    ["legacy failure", { type: "exec_command_end", call_id: "call", status: "failed", exit_code: 1 }, SpanStatusCode.ERROR],
+    ["legacy nonzero exit", { type: "exec_command_end", call_id: "call", exit_code: 1 }, SpanStatusCode.ERROR],
+    ["legacy MCP error", { type: "mcp_tool_call_end", call_id: "call", result: { Err: "unavailable" } }, SpanStatusCode.ERROR],
+    ["command failure", { type: "item_completed", item: { type: "CommandExecution", id: "call", status: "failed", exit_code: 1 } }, SpanStatusCode.ERROR],
+    ["declined patch without a message", { type: "item_completed", item: { type: "FileChange", id: "call", status: "declined" } }, SpanStatusCode.ERROR],
+    ["MCP failure", { type: "item_completed", item: { type: "McpToolCall", id: "call", status: "failed" } }, SpanStatusCode.ERROR],
+    ["patch failure with malformed diagnostic", { type: "item_completed", item: { type: "FileChange", id: "call", status: "failed", stderr: { toString: null } } }, SpanStatusCode.ERROR],
+    ["MCP tool returned an error", { type: "item_completed", item: { type: "McpToolCall", id: "call", status: "completed", result: { isError: true } } }, SpanStatusCode.ERROR],
+    ["dynamic tool failure", { type: "item_completed", item: { type: "DynamicToolCall", id: "call", status: "failed", success: false } }, SpanStatusCode.ERROR],
+    ["successful command", { type: "item_completed", item: { type: "CommandExecution", id: "call", status: "completed", exit_code: 0 } }, SpanStatusCode.UNSET],
+  ] as const)("records %s", async (_case, result, status) => {
+    const transcript = await writeRollout([
+      line(0, "session_meta", { id: "session" }),
+      line(10, "event_msg", { type: "task_started", turn_id: "turn" }),
+      line(20, "response_item", { type: "function_call", call_id: "call", name: "tool", arguments: "{}" }),
+      line(30, "event_msg", result),
+      line(40, "response_item", { type: "function_call_output", call_id: "call", output: "result" }),
+      line(50, "event_msg", { type: "task_complete", turn_id: "turn" }),
+    ]);
+    const mem = new InMemorySpanExporter();
+    await dispatch({ transcript_path: transcript, hook_event_name: "Stop" }, testConfig(), deps(mem));
+    expect(tools(mem).map((span) => span.status.code)).toEqual([status]);
+    expect(tools(mem).map((span) => span.status.message)).toEqual([undefined]);
+  });
+
+  it.each([0, 1])("reads legacy command exit %s from the header, not stdout", async (exitCode) => {
+    const transcript = await writeRollout([
+      line(0, "session_meta", { id: "session", history_mode: "legacy" }),
+      line(10, "event_msg", { type: "task_started", turn_id: "turn" }),
+      line(20, "response_item", { type: "function_call", call_id: "call", name: "exec_command", arguments: "{}" }),
+      line(30, "response_item", { type: "function_call_output", call_id: "call",
+        output: `Chunk ID: abcd\nWall time: 0.0001 seconds\nProcess exited with code ${exitCode}\nOriginal token count: 7\nOutput:\nProcess exited with code 2`,
+      }),
+    ]);
+    const mem = new InMemorySpanExporter();
+    await dispatch({ transcript_path: transcript, hook_event_name: "PostToolUse" }, testConfig(), deps(mem));
+    expect(tools(mem).map((span) => span.status.code)).toEqual([exitCode ? SpanStatusCode.ERROR : SpanStatusCode.UNSET]);
+  });
+
+  it("sends a running command at Stop, then upgrades that same span when a later hook sees the exit", async () => {
+    const transcript = await writeRollout([
+      line(0, "session_meta", { id: "session", history_mode: "paginated" }),
+      line(10, "event_msg", { type: "task_started", turn_id: "first" }),
+      line(20, "response_item", { type: "function_call", call_id: "background", name: "exec_command", arguments: "{}" }),
+      line(30, "response_item", { type: "function_call_output", call_id: "background",
+        output: "Chunk ID: abcd\nWall time: 1.0000 seconds\nProcess running with session ID 42\nOutput:\nstarting",
+      }),
+      line(40, "event_msg", { type: "task_complete", turn_id: "first" }),
+    ]);
+    const mem = new InMemorySpanExporter();
+    await dispatch({ transcript_path: transcript, hook_event_name: "Stop" }, testConfig(), deps(mem));
+    expect(tools(mem).map((span) => [span.spanContext().spanId, span.status.code]))
+      .toEqual([[makeSpanId("background"), SpanStatusCode.UNSET]]);
+
+    append(transcript, [
+      line(50, "event_msg", { type: "task_started", turn_id: "second" }),
+      line(60, "event_msg", { type: "item_completed", turn_id: "first",
+        item: { type: "CommandExecution", id: "background", status: "failed", exit_code: 1 },
+      }),
+    ]);
+    for (let i = 0; i < 2; i++) {
+      await dispatch({ transcript_path: transcript, hook_event_name: "PostToolUse" }, testConfig(), deps(mem));
+    }
+    expect(tools(mem).map((span) => [span.spanContext().spanId, span.status.code]))
+      .toEqual([[makeSpanId("background"), SpanStatusCode.UNSET], [makeSpanId("background"), SpanStatusCode.ERROR]]);
   });
 });

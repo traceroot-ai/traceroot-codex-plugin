@@ -152,230 +152,6 @@ function spawnDrainer(hook, entry = fileURLToPath(import.meta.url)) {
 }
 
 //#endregion
-//#region src/size.ts
-const SPAN_OVERHEAD_BYTES = 256;
-const ATTRIBUTE_OVERHEAD_BYTES = 32;
-const utf8Bytes = (s) => Buffer.byteLength(s, "utf8");
-function valueBytes(value) {
-	if (typeof value === "string") return utf8Bytes(value);
-	if (Array.isArray(value)) return value.reduce((n, v) => n + ATTRIBUTE_OVERHEAD_BYTES + valueBytes(v), 0);
-	return 10;
-}
-/** Estimated serialized size of span attributes, never below the real size. */
-function attributesBytes(attributes) {
-	let n = 0;
-	for (const [key, value] of Object.entries(attributes)) n += ATTRIBUTE_OVERHEAD_BYTES + utf8Bytes(key) + valueBytes(value);
-	return n;
-}
-const traceStateBytes = (state) => utf8Bytes(state?.serialize() ?? "");
-/** Estimated size `span` adds to an OTLP protobuf request, never below the real size. */
-function estimateSpanBytes(span) {
-	let n = SPAN_OVERHEAD_BYTES + valueBytes(span.name) + utf8Bytes(span.status.message ?? "") + traceStateBytes(span.spanContext().traceState) + attributesBytes(span.attributes);
-	for (const event of span.events) n += SPAN_OVERHEAD_BYTES + utf8Bytes(event.name) + attributesBytes(event.attributes ?? {});
-	for (const link of span.links) n += SPAN_OVERHEAD_BYTES + traceStateBytes(link.context.traceState) + attributesBytes(link.attributes ?? {});
-	return n;
-}
-/**
-* Splits `spans`, keeping their order, into groups of at most `maxSpans` spans whose
-* estimated size stays within `maxBytes`. A span larger than `maxBytes` on its own
-* forms its own group.
-*/
-function splitBySize(spans, maxBytes, maxSpans = Infinity) {
-	const groups = [];
-	let group = [];
-	let size = 0;
-	for (const span of spans) {
-		const bytes = estimateSpanBytes(span);
-		if (group.length > 0 && (group.length >= maxSpans || size + bytes > maxBytes)) {
-			groups.push(group);
-			group = [];
-			size = 0;
-		}
-		group.push(span);
-		size += bytes;
-	}
-	if (group.length > 0) groups.push(group);
-	return groups;
-}
-
-//#endregion
-//#region src/images.ts
-const IMAGE_DATA_URL = /data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/]+={0,2}/g;
-const WHOLE_IMAGE_DATA_URL = /* @__PURE__ */ new RegExp(`^(?:${IMAGE_DATA_URL.source})$`);
-/** Stands in for a prompt image in the turn span, which is sent again on every hook. */
-const FIRST_CALL_IMAGE = "[image: see first model call]";
-/**
-* Stands in, in the turn span, for an image the model call with this step index
-* got with the user message before it.
-*/
-const modelCallImage = (stepIndex) => stepIndex === 0 ? FIRST_CALL_IMAGE : `[image: see model call ${stepIndex}]`;
-/** Stands in for a tool's image in the next model call's input. */
-const toolCallImage = (callId) => `[image: see tool call ${callId}]`;
-const KEPT = new RegExp(`${IMAGE_DATA_URL.source}|\\[image: see (?:first model call|model call \\d{1,9}|tool call [^\\]\\s]{1,200})\\]`, "g");
-const SPARE_CHARS_PER_IMAGE = 64;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_SPAN_BYTES = 8 * 1024 * 1024;
-const OVERSIZE_IMAGE = "[image omitted: larger than 5 MiB]";
-const SPAN_TOO_LARGE_IMAGE = "[image omitted: span larger than 8 MiB]";
-/** Whether `s` is exactly one base64 image data URL in a format kept whole. */
-const isImageDataUrl = (s) => WHOLE_IMAGE_DATA_URL.test(s);
-/** The image data URLs in a span attribute's text. */
-const imagesIn = (text) => new Set(typeof text === "string" ? text.match(IMAGE_DATA_URL) : []);
-/** Decoded size of a base64 data URL's payload, in bytes. */
-function decodedBytes(dataUrl) {
-	const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
-	const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
-	return Math.floor(payload.length * 3 / 4) - padding;
-}
-/** Applies `fn` to every string in a JSON value, keeping its shape. */
-function mapStrings(value, fn) {
-	if (typeof value === "string") return fn(value);
-	if (Array.isArray(value)) return value.map((v) => mapStrings(v, fn));
-	if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, fn)]));
-	return value;
-}
-/**
-* Cuts `text` to what is left of the budget, unless the cut marker would be longer
-* than the text it drops. Once the budget is spent, that shorter form comes out of
-* the spare characters, and the text is emptied when they run out.
-*/
-function capText(text, budget) {
-	const cut = truncate(text, budget.left);
-	const shorter = cut.length < text.length ? cut : text;
-	if (budget.left > 0) {
-		budget.left = Math.max(0, budget.left - text.length);
-		return shorter;
-	}
-	if (shorter.length > budget.spare) return "";
-	budget.spare -= shorter.length;
-	return shorter;
-}
-function capString(s, budget) {
-	let out = "";
-	let at = 0;
-	for (const m of s.matchAll(KEPT)) {
-		const oversize = m[0].startsWith("data:") && decodedBytes(m[0]) > MAX_IMAGE_BYTES;
-		out += capText(s.slice(at, m.index), budget) + (oversize ? OVERSIZE_IMAGE : m[0]);
-		at = m.index + m[0].length;
-	}
-	return out + capText(s.slice(at), budget);
-}
-/** `text` parsed, when it is a serialized JSON array or object; otherwise undefined. */
-function parseJsonContainer(text) {
-	if (!/^\s*[[{]/.test(text)) return void 0;
-	try {
-		const parsed = JSON.parse(text);
-		return parsed !== null && typeof parsed === "object" ? parsed : void 0;
-	} catch {
-		return;
-	}
-}
-/**
-* `value` serialized with its strings cut one by one, so JSON stays valid. The
-* keys, numbers and punctuation around the strings count toward the budget
-* first, as they do in the plain cut. When they alone pass it, returns
-* undefined: only cutting the serialized text as one string keeps it in budget.
-*/
-function capStrings(value, budget) {
-	const structure = JSON.stringify(mapStrings(value, () => "")).length;
-	if (structure > budget.left) return void 0;
-	budget.left -= structure;
-	return JSON.stringify(mapStrings(value, (s) => capString(s, budget)));
-}
-/**
-* Serializes `value` for a span attribute and caps it at `max` characters like
-* the plain cut, but keeps image data URLs and the placeholders that point at
-* them whole: everything else counts toward `max`, and strings are cut one by
-* one so JSON stays valid. Once `max` is spent, the strings after it share 64
-* characters per image, so many short strings can't carry the text past `max`.
-* An image over 5 MiB decoded becomes a placeholder. A value without images or
-* placeholders is cut exactly as the plain cut does.
-*/
-function capWithImages(value, max) {
-	const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
-	const kept = text.match(KEPT)?.length ?? 0;
-	if (kept === 0) return truncate(text, max);
-	const budget = {
-		left: max,
-		spare: kept * SPARE_CHARS_PER_IMAGE
-	};
-	const container = typeof value !== "string" ? value : text.replace(KEPT, "").length > max ? parseJsonContainer(text) : void 0;
-	return (container === void 0 ? void 0 : capStrings(container, budget)) ?? capString(text, budget);
-}
-/** What stands in for an image a span left out: over 5 MiB, or dropped so the span fits in 8 MiB. */
-const omittedImage = (url) => decodedBytes(url) > MAX_IMAGE_BYTES ? OVERSIZE_IMAGE : SPAN_TOO_LARGE_IMAGE;
-/**
-* `value` with every image data URL in it replaced by `placeholder`. Given the
-* images the span that `placeholder` points at kept, an image that span left out
-* is replaced by the reason instead, so no placeholder points at a missing image.
-*/
-function replaceImages(value, placeholder, kept) {
-	return mapStrings(value, (s) => s.replace(IMAGE_DATA_URL, (url) => kept === void 0 || kept.has(url) ? placeholder : omittedImage(url)));
-}
-/**
-* Replaces image data URLs in `attributes` with a placeholder, largest first,
-* until the attributes' estimated size is within MAX_SPAN_BYTES.
-*/
-function fitSpanImages(attributes) {
-	let size = attributesBytes(attributes);
-	if (size <= MAX_SPAN_BYTES) return;
-	const images = [];
-	for (const [key, value] of Object.entries(attributes)) {
-		if (typeof value !== "string") continue;
-		for (const m of value.matchAll(IMAGE_DATA_URL)) images.push({
-			key,
-			url: m[0]
-		});
-	}
-	images.sort((a, b) => b.url.length - a.url.length);
-	for (const { key, url } of images) {
-		if (size <= MAX_SPAN_BYTES) break;
-		attributes[key] = attributes[key].replace(url, () => SPAN_TOO_LARGE_IMAGE);
-		size -= url.length - 39;
-	}
-}
-
-//#endregion
-//#region src/content.ts
-/** Image capture off: every value takes the plain maxChars cut. */
-const textPolicy = {
-	io: str,
-	callInput: (text) => text,
-	fedBack: (tc) => tc.output,
-	turnInput: (userInput) => userInput,
-	fit: () => {},
-	toolMeta: () => {}
-};
-/** `text`, then `images` as content items like a Codex user message; just `text` without images. */
-const withImages = (text, images) => images.length === 0 ? text : [...text ? [{
-	type: "input_text",
-	text
-}] : [], ...images.map((url) => ({
-	type: "input_image",
-	image_url: url
-}))];
-/** Image capture on: images stay whole, then the largest give way until a span fits in 8 MiB. */
-const imagePolicy = {
-	io: capWithImages,
-	callInput: (text, step) => withImages(text, step.userImages ?? []),
-	fedBack: (tc, toolAttrs) => replaceImages(tc.output, toolCallImage(tc.callId), imagesIn(toolAttrs["traceroot.span.output"])),
-	turnInput(userInput, calls) {
-		const turnImages = [];
-		let firstCallImages;
-		for (const [step, attrs] of calls) {
-			const kept = imagesIn(attrs["traceroot.span.input"]);
-			if (step.index === 0) firstCallImages = kept;
-			for (const url of step.userImages ?? []) turnImages.push(kept.has(url) ? modelCallImage(step.index) : omittedImage(url));
-		}
-		return withImages(replaceImages(userInput, FIRST_CALL_IMAGE, firstCallImages), turnImages);
-	},
-	fit: fitSpanImages,
-	toolMeta: (tc, meta) => {
-		meta["call_id"] = tc.callId;
-	}
-};
-
-//#endregion
 //#region ../../node_modules/.pnpm/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/esm/version.js
 var VERSION;
 var init_version = __esmMin((() => {
@@ -1938,6 +1714,231 @@ var init_esm$2 = __esmMin((() => {
 		trace
 	};
 }));
+
+//#endregion
+//#region src/size.ts
+init_esm$2();
+const SPAN_OVERHEAD_BYTES = 256;
+const ATTRIBUTE_OVERHEAD_BYTES = 32;
+const utf8Bytes = (s) => Buffer.byteLength(s, "utf8");
+function valueBytes(value) {
+	if (typeof value === "string") return utf8Bytes(value);
+	if (Array.isArray(value)) return value.reduce((n, v) => n + ATTRIBUTE_OVERHEAD_BYTES + valueBytes(v), 0);
+	return 10;
+}
+/** Estimated serialized size of span attributes, never below the real size. */
+function attributesBytes(attributes) {
+	let n = 0;
+	for (const [key, value] of Object.entries(attributes)) n += ATTRIBUTE_OVERHEAD_BYTES + utf8Bytes(key) + valueBytes(value);
+	return n;
+}
+const traceStateBytes = (state) => utf8Bytes(state?.serialize() ?? "");
+/** Estimated size `span` adds to an OTLP protobuf request, never below the real size. */
+function estimateSpanBytes(span) {
+	let n = SPAN_OVERHEAD_BYTES + valueBytes(span.name) + utf8Bytes(span.status.message ?? "") + traceStateBytes(span.spanContext().traceState) + attributesBytes(span.attributes);
+	for (const event of span.events) n += SPAN_OVERHEAD_BYTES + utf8Bytes(event.name) + attributesBytes(event.attributes ?? {});
+	for (const link of span.links) n += SPAN_OVERHEAD_BYTES + traceStateBytes(link.context.traceState) + attributesBytes(link.attributes ?? {});
+	return n;
+}
+/**
+* Splits `spans`, keeping their order, into groups of at most `maxSpans` spans whose
+* estimated size stays within `maxBytes`. A span larger than `maxBytes` on its own
+* forms its own group.
+*/
+function splitBySize(spans, maxBytes, maxSpans = Infinity) {
+	const groups = [];
+	let group = [];
+	let size = 0;
+	for (const span of spans) {
+		const bytes = estimateSpanBytes(span);
+		if (group.length > 0 && (group.length >= maxSpans || size + bytes > maxBytes)) {
+			groups.push(group);
+			group = [];
+			size = 0;
+		}
+		group.push(span);
+		size += bytes;
+	}
+	if (group.length > 0) groups.push(group);
+	return groups;
+}
+
+//#endregion
+//#region src/images.ts
+const IMAGE_DATA_URL = /data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/]+={0,2}/g;
+const WHOLE_IMAGE_DATA_URL = /* @__PURE__ */ new RegExp(`^(?:${IMAGE_DATA_URL.source})$`);
+/** Stands in for a prompt image in the turn span, which is sent again on every hook. */
+const FIRST_CALL_IMAGE = "[image: see first model call]";
+/**
+* Stands in, in the turn span, for an image the model call with this step index
+* got with the user message before it.
+*/
+const modelCallImage = (stepIndex) => stepIndex === 0 ? FIRST_CALL_IMAGE : `[image: see model call ${stepIndex}]`;
+/** Stands in for a tool's image in the next model call's input. */
+const toolCallImage = (callId) => `[image: see tool call ${callId}]`;
+const KEPT = new RegExp(`${IMAGE_DATA_URL.source}|\\[image: see (?:first model call|model call \\d{1,9}|tool call [^\\]\\s]{1,200})\\]`, "g");
+const SPARE_CHARS_PER_IMAGE = 64;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_SPAN_BYTES = 8 * 1024 * 1024;
+const OVERSIZE_IMAGE = "[image omitted: larger than 5 MiB]";
+const SPAN_TOO_LARGE_IMAGE = "[image omitted: span larger than 8 MiB]";
+/** Whether `s` is exactly one base64 image data URL in a format kept whole. */
+const isImageDataUrl = (s) => WHOLE_IMAGE_DATA_URL.test(s);
+/** The image data URLs in a span attribute's text. */
+const imagesIn = (text) => new Set(typeof text === "string" ? text.match(IMAGE_DATA_URL) : []);
+/** Decoded size of a base64 data URL's payload, in bytes. */
+function decodedBytes(dataUrl) {
+	const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
+	const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+	return Math.floor(payload.length * 3 / 4) - padding;
+}
+/** Applies `fn` to every string in a JSON value, keeping its shape. */
+function mapStrings(value, fn) {
+	if (typeof value === "string") return fn(value);
+	if (Array.isArray(value)) return value.map((v) => mapStrings(v, fn));
+	if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, fn)]));
+	return value;
+}
+/**
+* Cuts `text` to what is left of the budget, unless the cut marker would be longer
+* than the text it drops. Once the budget is spent, that shorter form comes out of
+* the spare characters, and the text is emptied when they run out.
+*/
+function capText(text, budget) {
+	const cut = truncate(text, budget.left);
+	const shorter = cut.length < text.length ? cut : text;
+	if (budget.left > 0) {
+		budget.left = Math.max(0, budget.left - text.length);
+		return shorter;
+	}
+	if (shorter.length > budget.spare) return "";
+	budget.spare -= shorter.length;
+	return shorter;
+}
+function capString(s, budget) {
+	let out = "";
+	let at = 0;
+	for (const m of s.matchAll(KEPT)) {
+		const oversize = m[0].startsWith("data:") && decodedBytes(m[0]) > MAX_IMAGE_BYTES;
+		out += capText(s.slice(at, m.index), budget) + (oversize ? OVERSIZE_IMAGE : m[0]);
+		at = m.index + m[0].length;
+	}
+	return out + capText(s.slice(at), budget);
+}
+/** `text` parsed, when it is a serialized JSON array or object; otherwise undefined. */
+function parseJsonContainer(text) {
+	if (!/^\s*[[{]/.test(text)) return void 0;
+	try {
+		const parsed = JSON.parse(text);
+		return parsed !== null && typeof parsed === "object" ? parsed : void 0;
+	} catch {
+		return;
+	}
+}
+/**
+* `value` serialized with its strings cut one by one, so JSON stays valid. The
+* keys, numbers and punctuation around the strings count toward the budget
+* first, as they do in the plain cut. When they alone pass it, returns
+* undefined: only cutting the serialized text as one string keeps it in budget.
+*/
+function capStrings(value, budget) {
+	const structure = JSON.stringify(mapStrings(value, () => "")).length;
+	if (structure > budget.left) return void 0;
+	budget.left -= structure;
+	return JSON.stringify(mapStrings(value, (s) => capString(s, budget)));
+}
+/**
+* Serializes `value` for a span attribute and caps it at `max` characters like
+* the plain cut, but keeps image data URLs and the placeholders that point at
+* them whole: everything else counts toward `max`, and strings are cut one by
+* one so JSON stays valid. Once `max` is spent, the strings after it share 64
+* characters per image, so many short strings can't carry the text past `max`.
+* An image over 5 MiB decoded becomes a placeholder. A value without images or
+* placeholders is cut exactly as the plain cut does.
+*/
+function capWithImages(value, max) {
+	const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
+	const kept = text.match(KEPT)?.length ?? 0;
+	if (kept === 0) return truncate(text, max);
+	const budget = {
+		left: max,
+		spare: kept * SPARE_CHARS_PER_IMAGE
+	};
+	const container = typeof value !== "string" ? value : text.replace(KEPT, "").length > max ? parseJsonContainer(text) : void 0;
+	return (container === void 0 ? void 0 : capStrings(container, budget)) ?? capString(text, budget);
+}
+/** What stands in for an image a span left out: over 5 MiB, or dropped so the span fits in 8 MiB. */
+const omittedImage = (url) => decodedBytes(url) > MAX_IMAGE_BYTES ? OVERSIZE_IMAGE : SPAN_TOO_LARGE_IMAGE;
+/**
+* `value` with every image data URL in it replaced by `placeholder`. Given the
+* images the span that `placeholder` points at kept, an image that span left out
+* is replaced by the reason instead, so no placeholder points at a missing image.
+*/
+function replaceImages(value, placeholder, kept) {
+	return mapStrings(value, (s) => s.replace(IMAGE_DATA_URL, (url) => kept === void 0 || kept.has(url) ? placeholder : omittedImage(url)));
+}
+/**
+* Replaces image data URLs in `attributes` with a placeholder, largest first,
+* until the attributes' estimated size is within MAX_SPAN_BYTES.
+*/
+function fitSpanImages(attributes) {
+	let size = attributesBytes(attributes);
+	if (size <= MAX_SPAN_BYTES) return;
+	const images = [];
+	for (const [key, value] of Object.entries(attributes)) {
+		if (typeof value !== "string") continue;
+		for (const m of value.matchAll(IMAGE_DATA_URL)) images.push({
+			key,
+			url: m[0]
+		});
+	}
+	images.sort((a, b) => b.url.length - a.url.length);
+	for (const { key, url } of images) {
+		if (size <= MAX_SPAN_BYTES) break;
+		attributes[key] = attributes[key].replace(url, () => SPAN_TOO_LARGE_IMAGE);
+		size -= url.length - 39;
+	}
+}
+
+//#endregion
+//#region src/content.ts
+/** Image capture off: every value takes the plain maxChars cut. */
+const textPolicy = {
+	io: str,
+	callInput: (text) => text,
+	fedBack: (tc) => tc.output,
+	turnInput: (userInput) => userInput,
+	fit: () => {},
+	toolMeta: () => {}
+};
+/** `text`, then `images` as content items like a Codex user message; just `text` without images. */
+const withImages = (text, images) => images.length === 0 ? text : [...text ? [{
+	type: "input_text",
+	text
+}] : [], ...images.map((url) => ({
+	type: "input_image",
+	image_url: url
+}))];
+/** Image capture on: images stay whole, then the largest give way until a span fits in 8 MiB. */
+const imagePolicy = {
+	io: capWithImages,
+	callInput: (text, step) => withImages(text, step.userImages ?? []),
+	fedBack: (tc, toolAttrs) => replaceImages(tc.output, toolCallImage(tc.callId), imagesIn(toolAttrs["traceroot.span.output"])),
+	turnInput(userInput, calls) {
+		const turnImages = [];
+		let firstCallImages;
+		for (const [step, attrs] of calls) {
+			const kept = imagesIn(attrs["traceroot.span.input"]);
+			if (step.index === 0) firstCallImages = kept;
+			for (const url of step.userImages ?? []) turnImages.push(kept.has(url) ? modelCallImage(step.index) : omittedImage(url));
+		}
+		return withImages(replaceImages(userInput, FIRST_CALL_IMAGE, firstCallImages), turnImages);
+	},
+	fit: fitSpanImages,
+	toolMeta: (tc, meta) => {
+		meta["call_id"] = tc.callId;
+	}
+};
 
 //#endregion
 //#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/suppress-tracing.js
@@ -5807,7 +5808,7 @@ var require_src$7 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/OTLPExporterBase.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/OTLPExporterBase.js
 var OTLPExporterBase;
 var init_OTLPExporterBase = __esmMin((() => {
 	OTLPExporterBase = class {
@@ -5833,7 +5834,7 @@ var init_OTLPExporterBase = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/types.js
 var OTLPExporterError;
 var init_types = __esmMin((() => {
 	OTLPExporterError = class extends Error {
@@ -5849,7 +5850,7 @@ var init_types = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-configuration.js
 function validateTimeoutMillis(timeoutMillis) {
 	if (Number.isFinite(timeoutMillis) && timeoutMillis > 0) return timeoutMillis;
 	throw new Error(`Configuration: timeoutMillis is invalid, expected number greater than 0 (actual: '${timeoutMillis}')`);
@@ -5880,7 +5881,7 @@ function getSharedConfigurationDefaults() {
 var init_shared_configuration = __esmMin((() => {}));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/legacy-node-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/legacy-node-configuration.js
 var CompressionAlgorithm;
 var init_legacy_node_configuration = __esmMin((() => {
 	;
@@ -5891,7 +5892,7 @@ var init_legacy_node_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/bounded-queue-export-promise-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/bounded-queue-export-promise-handler.js
 /**
 * Promise queue for keeping track of export promises. Finished promises will be auto-dequeued.
 * Allows for awaiting all promises in the queue.
@@ -5929,7 +5930,7 @@ var init_bounded_queue_export_promise_handler = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/logging-response-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/logging-response-handler.js
 function isPartialSuccessResponse(response) {
 	return Object.prototype.hasOwnProperty.call(response, "partialSuccess");
 }
@@ -5942,12 +5943,10 @@ function createLoggingPartialSuccessResponseHandler() {
 		diag.warn("Received Partial Success response:", JSON.stringify(response.partialSuccess));
 	} };
 }
-var init_logging_response_handler = __esmMin((() => {
-	init_esm$2();
-}));
+var init_logging_response_handler = __esmMin((() => {}));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-export-delegate.js
 /**
 * Creates a generic delegate for OTLP exports which only contains parts of the OTLP export that are shared across all
 * signals.
@@ -6033,7 +6032,7 @@ var init_otlp_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-network-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-network-export-delegate.js
 function createOtlpNetworkExportDelegate(options, serializer, transport) {
 	return createOtlpExportDelegate({
 		transport,
@@ -6047,7 +6046,7 @@ var init_otlp_network_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index.js
 var esm_exports = /* @__PURE__ */ __exportAll({
 	CompressionAlgorithm: () => CompressionAlgorithm,
 	OTLPExporterBase: () => OTLPExporterBase,
@@ -9739,7 +9738,7 @@ var require_minimal = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/generated/root.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/generated/root.js
 var require_root = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	var $protobuf = require_minimal();
@@ -21471,7 +21470,7 @@ var require_root = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/hex-to-binary.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/hex-to-binary.js
 var require_hex_to_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.hexToBinary = void 0;
@@ -21494,7 +21493,7 @@ var require_hex_to_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/utils.js
 var require_utils$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getOtlpEncoder = exports.encodeAsString = exports.encodeAsLongBits = exports.toLongBits = exports.hrTimeToNanos = void 0;
@@ -21547,7 +21546,7 @@ var require_utils$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/internal.js
 var require_internal$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.toAnyValue = exports.toKeyValue = exports.toAttributes = exports.createInstrumentationScope = exports.createResource = void 0;
@@ -21596,7 +21595,7 @@ var require_internal$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/internal.js
 var require_internal$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.toLogAttributes = exports.createExportLogsServiceRequest = void 0;
@@ -21667,7 +21666,7 @@ var require_internal$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/logs.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/logs.js
 var require_logs$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufLogsSerializer = void 0;
@@ -21687,7 +21686,7 @@ var require_logs$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/index.js
 var require_protobuf$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufLogsSerializer = void 0;
@@ -26614,7 +26613,7 @@ var require_src$5 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal-types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal-types.js
 var require_internal_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.EAggregationTemporality = void 0;
@@ -26685,7 +26684,7 @@ var require_internal_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal.js
 var require_internal$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createExportMetricsServiceRequest = exports.toMetric = exports.toScopeMetrics = exports.toResourceMetrics = void 0;
@@ -26820,7 +26819,7 @@ var require_internal$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/metrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/metrics.js
 var require_metrics$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufMetricsSerializer = void 0;
@@ -26840,7 +26839,7 @@ var require_metrics$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/index.js
 var require_protobuf$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufMetricsSerializer = void 0;
@@ -26854,7 +26853,7 @@ var require_protobuf$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/internal.js
 var require_internal = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createExportTraceServiceRequest = exports.toOtlpSpanEvent = exports.toOtlpLink = exports.sdkSpanToOtlpSpan = void 0;
@@ -26963,7 +26962,7 @@ var require_internal = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/trace.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/trace.js
 var require_trace$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufTraceSerializer = void 0;
@@ -26983,7 +26982,7 @@ var require_trace$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/index.js
 var require_protobuf = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufTraceSerializer = void 0;
@@ -26997,7 +26996,7 @@ var require_protobuf = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/logs.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/logs.js
 var require_logs = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonLogsSerializer = void 0;
@@ -27019,7 +27018,7 @@ var require_logs = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/index.js
 var require_json$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonLogsSerializer = void 0;
@@ -27033,7 +27032,7 @@ var require_json$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/metrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/metrics.js
 var require_metrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonMetricsSerializer = void 0;
@@ -27052,7 +27051,7 @@ var require_metrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/index.js
 var require_json$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonMetricsSerializer = void 0;
@@ -27066,7 +27065,7 @@ var require_json$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/trace.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/trace.js
 var require_trace = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = void 0;
@@ -27088,7 +27087,7 @@ var require_trace = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/index.js
 var require_json = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = void 0;
@@ -27102,7 +27101,7 @@ var require_json = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/index.js
 var require_src$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = exports.JsonMetricsSerializer = exports.JsonLogsSerializer = exports.ProtobufTraceSerializer = exports.ProtobufMetricsSerializer = exports.ProtobufLogsSerializer = void 0;
@@ -27151,7 +27150,7 @@ var require_src$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/version.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/version.js
 var require_version$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.VERSION = void 0;
@@ -27159,7 +27158,7 @@ var require_version$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/util.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/util.js
 /**
 * Parses headers from config leaving only those that have defined values
 * @param partialHeaders
@@ -27179,7 +27178,7 @@ var init_util = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-http-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-http-configuration.js
 function mergeHeaders(userProvidedHeaders, fallbackHeaders, defaultHeaders) {
 	const requiredHeaders = { ...defaultHeaders() };
 	const headers = {};
@@ -27223,7 +27222,7 @@ var init_otlp_http_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-configuration.js
 function httpAgentFactoryFromOptions(options) {
 	return async (protocol) => {
 		const { Agent } = await (protocol === "http:" ? import("http") : import("https"));
@@ -27252,7 +27251,7 @@ var init_otlp_node_http_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/is-export-retryable.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/is-export-retryable.js
 function isExportRetryable(statusCode) {
 	return [
 		429,
@@ -27272,7 +27271,7 @@ function parseRetryAfterToMills(retryAfter) {
 var init_is_export_retryable = __esmMin((() => {}));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-transport-utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-transport-utils.js
 /**
 * Sends data using http
 * @param request
@@ -27349,7 +27348,7 @@ var init_http_transport_utils = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-exporter-transport.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-exporter-transport.js
 async function requestFunctionFactory(protocol) {
 	const { request } = await (protocol === "http:" ? import("http") : import("https"));
 	return request;
@@ -27391,7 +27390,7 @@ var init_http_exporter_transport = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/retrying-transport.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/retrying-transport.js
 /**
 * Get a pseudo-random jitter that falls in the range of [-JITTER, +JITTER]
 */
@@ -27446,7 +27445,7 @@ var init_retrying_transport = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-http-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-http-export-delegate.js
 function createOtlpHttpExportDelegate(options, serializer) {
 	return createOtlpExportDelegate({
 		transport: createRetryingTransport({ transport: createHttpExporterTransport(options) }),
@@ -27462,7 +27461,7 @@ var init_otlp_http_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-env-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-env-configuration.js
 function parseAndValidateTimeoutFromEnv(timeoutEnvVar) {
 	const envTimeout = process.env[timeoutEnvVar]?.trim();
 	if (envTimeout != null && envTimeout !== "") {
@@ -27498,7 +27497,7 @@ var init_shared_env_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-env-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-env-configuration.js
 function getStaticHeadersFromEnv(signalIdentifier) {
 	const signalSpecificRawHeaders = (0, import_src$3.getStringFromEnv)(`OTEL_EXPORTER_OTLP_${signalIdentifier}_HEADERS`);
 	const nonSignalSpecificRawHeaders = (0, import_src$3.getStringFromEnv)("OTEL_EXPORTER_OTLP_HEADERS");
@@ -27564,7 +27563,7 @@ var init_otlp_node_http_env_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/convert-legacy-node-http-options.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/convert-legacy-node-http-options.js
 function convertLegacyAgentOptions(config) {
 	if (typeof config.httpAgentOptions === "function") return config.httpAgentOptions;
 	let legacy = config.httpAgentOptions;
@@ -27602,7 +27601,7 @@ var init_convert_legacy_node_http_options = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index-node-http.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index-node-http.js
 var index_node_http_exports = /* @__PURE__ */ __exportAll({
 	convertLegacyHttpOptions: () => convertLegacyHttpOptions,
 	createOtlpHttpExportDelegate: () => createOtlpHttpExportDelegate,
@@ -27617,7 +27616,7 @@ var init_index_node_http = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/OTLPTraceExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/OTLPTraceExporter.js
 var require_OTLPTraceExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27640,7 +27639,7 @@ var require_OTLPTraceExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/index.js
 var require_node$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27654,7 +27653,7 @@ var require_node$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/index.js
 var require_platform$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27668,7 +27667,7 @@ var require_platform$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/index.js
 var require_src$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27682,7 +27681,7 @@ var require_src$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
 var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AbstractAsyncHooksContextManager = void 0;
@@ -27828,7 +27827,7 @@ var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((e
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
 var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncHooksContextManager = void 0;
@@ -27923,7 +27922,7 @@ var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
 var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = void 0;
@@ -28000,7 +27999,7 @@ var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((ex
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
 var require_src$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = exports.AsyncHooksContextManager = void 0;
@@ -29634,7 +29633,7 @@ var require_src$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
 var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.buildSamplerFromEnv = exports.loadDefaultConfig = void 0;
@@ -29709,7 +29708,7 @@ var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
 var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.reconfigureLimits = exports.DEFAULT_ATTRIBUTE_VALUE_LENGTH_LIMIT = exports.DEFAULT_ATTRIBUTE_COUNT_LIMIT = void 0;
@@ -29737,7 +29736,7 @@ var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
 var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BasicTracerProvider = void 0;
@@ -29761,7 +29760,7 @@ var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
 var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchSpanProcessor = void 0;
@@ -29793,7 +29792,7 @@ var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) =
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
 var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SimpleSpanProcessor = void 0;
@@ -29812,7 +29811,7 @@ var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
 var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SamplingDecision = exports.TraceIdRatioBasedSampler = exports.ParentBasedSampler = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.RandomIdGenerator = exports.ConsoleSpanExporter = exports.SimpleSpanProcessor = exports.BatchSpanProcessor = exports.BasicTracerProvider = void 0;
@@ -29895,7 +29894,7 @@ var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-no_0a7d59b92fae5f99e6fb92790d38674e/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
 var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.NodeTracerProvider = void 0;
@@ -29950,7 +29949,7 @@ var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-no_0a7d59b92fae5f99e6fb92790d38674e/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
 var require_src = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TraceIdRatioBasedSampler = exports.SimpleSpanProcessor = exports.SamplingDecision = exports.RandomIdGenerator = exports.ParentBasedSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.ConsoleSpanExporter = exports.BatchSpanProcessor = exports.BasicTracerProvider = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NodeTracerProvider = void 0;
@@ -30601,6 +30600,12 @@ function mapUsage(u) {
 }
 
 //#endregion
+//#region src/types.ts
+function isFailedToolStatus(status) {
+	return status === "failed" || status === "declined";
+}
+
+//#endregion
 //#region src/spans.ts
 init_esm$2();
 const ROOT_NAME = "Codex Turn";
@@ -30743,7 +30748,8 @@ function planToolSpan(sessionMeta, tc, seed, parentSpanId, traceId, ctx, turnOve
 		startTime: tc.startTime,
 		endTime: tc.endTime ?? tc.startTime,
 		attributes: attrs,
-		complete: tc.outputItemSeen === true || turnOver
+		complete: tc.outputItemSeen === true || turnOver,
+		...isFailedToolStatus(tc.status) ? { failed: true } : {}
 	};
 }
 const KIND = {
@@ -30763,11 +30769,13 @@ function emitSpan(tracing, s) {
 		ctx = trace.setSpanContext(ROOT_CONTEXT, parent);
 	} else tracing.idGen.nextTraceId = s.traceId;
 	tracing.idGen.nextSpanId = s.spanId;
-	tracing.tracer.startSpan(s.name, {
+	const span = tracing.tracer.startSpan(s.name, {
 		startTime: s.startTime,
 		kind: KIND[s.kind],
 		attributes: s.attributes
-	}, ctx).end(s.endTime);
+	}, ctx);
+	if (s.failed) span.setStatus({ code: SpanStatusCode.ERROR });
+	span.end(s.endTime);
 }
 
 //#endregion
@@ -30853,11 +30861,31 @@ function toolKindFromEndEvent(eventType) {
 }
 function extractToolError(p) {
 	if (p.error != null || p.codex_error_info != null) return JSON.stringify(p.error ?? p.codex_error_info);
-	const parts = [p.stdout, p.stderr].filter(Boolean);
+	const parts = [p.stdout, p.stderr].filter((part) => typeof part === "string" && part.length > 0);
 	if (parts.length) return parts.join("\n");
-	if (p.aggregated_output != null) return p.aggregated_output;
+	if (typeof p.aggregated_output === "string") return p.aggregated_output;
 	if (typeof p.exit_code === "number") return `Exit code: ${p.exit_code}`;
 }
+function completedToolKind(itemType) {
+	if (itemType === "CommandExecution") return "exec";
+	if (itemType === "FileChange") return "patch";
+	if (itemType === "McpToolCall") return "mcp";
+	if (itemType === "DynamicToolCall") return "dynamic";
+}
+function applyToolResult(tc, kind, p, at) {
+	if (!tc) return;
+	tc.kind = kind;
+	const exitCode = typeof p.exit_code === "number" ? p.exit_code : void 0;
+	const mcp = kind === "mcp" ? p.result : void 0;
+	if (exitCode !== void 0) tc.exitCode = exitCode;
+	if (typeof p.status === "string") tc.status = p.status;
+	if (!isFailedToolStatus(tc.status) && (kind === "exec" && exitCode !== void 0 && exitCode !== 0 || kind === "patch" && p.success === false || mcp?.isError === true || mcp?.Ok?.isError === true || typeof mcp?.Err === "string")) tc.status = "failed";
+	if (tc.awaitingExit || tc.endTime === void 0) tc.endTime = at;
+	tc.awaitingExit = false;
+	if (tc.output === void 0) tc.output = p.aggregated_output ?? p.stdout;
+	if (isFailedToolStatus(tc.status)) tc.error ??= extractToolError(p) ?? mcp?.Err;
+}
+const EXEC_RESULT_HEADER = /^(?:Chunk ID: [^\r\n]+\r?\n)?Wall time: \d+(?:\.\d+)? seconds\r?\n(?:Process exited with code (-?\d+)|Process running with session ID (\d+))\r?\n(?:Original token count: \d+\r?\n)?Output:(?:\r?\n|$)/;
 function reasoningText(p) {
 	const parts = [];
 	for (const s of p.summary ?? []) if (s?.text) parts.push(s.text);
@@ -30916,10 +30944,12 @@ function addSubagent(t, ref) {
 function parseRollout(lines) {
 	let sessionMeta = { sessionId: "" };
 	let sawSessionMeta = false;
+	let paginated = false;
 	const turns = [];
 	let turn;
 	let step;
 	const toolsByCallId = /* @__PURE__ */ new Map();
+	const awaitingExit = /* @__PURE__ */ new Map();
 	const userInputFallback = /* @__PURE__ */ new Map();
 	const authoritativeUserInputs = /* @__PURE__ */ new Map();
 	const spawnAgentCallIds = /* @__PURE__ */ new Set();
@@ -30952,6 +30982,8 @@ function parseRollout(lines) {
 		if (line.type === "session_meta") {
 			if (sawSessionMeta) continue;
 			sawSessionMeta = true;
+			const meta = line.payload;
+			paginated = typeof meta === "object" && meta !== null && "history_mode" in meta && meta.history_mode === "paginated";
 			sessionMeta = {
 				sessionId: line.payload.id,
 				cwd: line.payload.cwd,
@@ -31000,6 +31032,15 @@ function parseRollout(lines) {
 							spawnCallId
 						});
 					}
+					if (turn && typeof p.item?.id === "string") {
+						const kind = completedToolKind(p.item.type);
+						if (kind) {
+							const key = `${p.turn_id}\0${p.item.id}`;
+							const pending = awaitingExit.get(key);
+							applyToolResult(pending ?? (p.turn_id == null || p.turn_id === turn.turnId ? toolsByCallId.get(p.item.id) : void 0), kind, p.item, at);
+							if (pending) awaitingExit.delete(key);
+						}
+					}
 					break;
 				case "sub_agent_activity":
 					if (turn && p.kind === "started" && typeof p.agent_thread_id === "string" && typeof p.event_id === "string") addSubagent(turn, {
@@ -31032,17 +31073,7 @@ function parseRollout(lines) {
 						if (typeof p.call_id === "string") ref.spawnCallId = p.call_id;
 						addSubagent(turn, ref);
 					}
-					if (turn && p.type.endsWith("_end") && typeof p.call_id === "string") {
-						const tc = toolsByCallId.get(p.call_id);
-						if (tc) {
-							tc.kind = toolKindFromEndEvent(p.type);
-							if (typeof p.status === "string") tc.status = p.status;
-							if (typeof p.exit_code === "number") tc.exitCode = p.exit_code;
-							if (!tc.endTime) tc.endTime = at;
-							if (tc.output === void 0) tc.output = p.aggregated_output ?? p.stdout;
-							if (p.status === "failed" || p.status === "declined") tc.error = extractToolError(p);
-						}
-					}
+					if (turn && p.type.endsWith("_end") && typeof p.call_id === "string") applyToolResult(toolsByCallId.get(p.call_id), toolKindFromEndEvent(p.type), p, at);
 			}
 			continue;
 		}
@@ -31054,6 +31085,14 @@ function parseRollout(lines) {
 					tc.endTime = at;
 					tc.output = p.output;
 					tc.outputItemSeen = true;
+					if (tc.kind === void 0 && (tc.name === "exec_command" || tc.name === "write_stdin") && typeof p.output === "string") {
+						const header = EXEC_RESULT_HEADER.exec(p.output);
+						if (header?.[1] !== void 0) applyToolResult(tc, "exec", { exit_code: Number(header[1]) }, at);
+						else if (header?.[2] && paginated && tc.name === "exec_command" && turn.turnId) {
+							tc.awaitingExit = true;
+							awaitingExit.set(`${turn.turnId}\0${tc.callId}`, tc);
+						}
+					}
 				}
 				if (turn && spawnAgentCallIds.has(p.call_id)) {
 					const threadId = parseSpawnAgentId(p.output);
@@ -31117,16 +31156,20 @@ function parseRollout(lines) {
 
 //#endregion
 //#region src/emit.ts
+init_esm$2();
 const STACK_GUARD = 32;
+const failedSpanKey = (spanId) => `${spanId}:error`;
 /** Emit all complete, not-yet-seen spans for `turn` and recurse into its subagents. */
 async function emitTurnTree(sessionMeta, turn, ctx, opts, visited, depth, tracing, already, findSubagent, rolloutTurnIds) {
 	let n = 0;
 	for (const span of planTurnSpans(sessionMeta, turn, ctx, opts)) {
 		if (!span.complete) continue;
 		const isTraceRoot = span.parentSpanId === null;
-		if (already.has(span.spanId) && !isTraceRoot) continue;
+		const key = span.failed ? failedSpanKey(span.spanId) : span.spanId;
+		if (already.has(key) && !isTraceRoot) continue;
 		emitSpan(tracing, span);
 		already.add(span.spanId);
+		if (span.failed) already.add(key);
 		n++;
 	}
 	if (depth >= STACK_GUARD) {
@@ -31221,10 +31264,12 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 	} finally {
 		try {
 			await tracing.shutdown();
+			let failed;
+			for (const span of tracing.spans) if (span.status.code === SpanStatusCode.ERROR) (failed ??= /* @__PURE__ */ new Set()).add(span.spanContext().spanId);
 			await sendInRequests(exporter, tracing.spans, {
 				maxBytes: config.maxRequestBytes,
 				stillHeld: lock.held,
-				onDelivered: (ids) => markSpansEmitted(transcript, ids)
+				onDelivered: (ids) => markSpansEmitted(transcript, failed ? ids.flatMap((id) => failed?.has(id) ? [id, failedSpanKey(id)] : id) : ids)
 			});
 		} finally {
 			await exporter.shutdown();
