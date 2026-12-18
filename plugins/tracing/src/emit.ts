@@ -6,7 +6,7 @@ import { buildTracing, otlpExporter, sendInRequests, type Tracing } from "./expo
 import { getGitContext } from "./git.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { drainSession, type HandOff, type LockTimings, type SessionLock, withSessionLock } from "./lock.js";
-import { loadEmittedSpanIds, markSpansEmitted } from "./sidecar.js";
+import { loadEmittedSpanIds, loadSubmittedTurnKeys, markSpansEmitted, recordSubmittedTurnKey, submissionKey } from "./sidecar.js";
 import { emitSpan, planTurnSpans, type EmitCtx, type PlanOpts } from "./spans.js";
 import { locateSubagentRollout } from "./subagents.js";
 import { parseRollout, readRollout } from "./transcript.js";
@@ -150,6 +150,16 @@ async function emitSession(
   const findSubagentFn = deps?.findSubagent ?? locateSubagentRollout;
 
   const { sessionMeta, turns } = parseRollout(await readRollout(transcript));
+  const sessionId = sessionMeta.sessionId || hook.session_id;
+  if (hook.hook_event_name === "UserPromptSubmit") {
+    const key = submissionKey(config, sessionId, hook.turn_id);
+    if (key) {
+      await recordSubmittedTurnKey(transcript, key);
+    } else {
+      debugLog("UserPromptSubmit missing session_id, turn_id, or apiKey; turn will be skipped");
+    }
+    return { emitted: 0 };
+  }
   // The Stop hook, this hook or one that handed its run to it, is the "turn is
   // ending" signal — only then is the root span emitted (see planTurnSpans),
   // unless a newer turn has started since it arrived: that turn is still running.
@@ -178,6 +188,15 @@ async function emitSession(
   };
 
   const already = await loadEmittedSpanIds(transcript);
+  const submitted = await loadSubmittedTurnKeys(transcript);
+  const eligibleTurns = turns.filter((turn) => {
+    const key = submissionKey(config, sessionId, turn.turnId);
+    return key !== undefined && submitted.has(key);
+  });
+  if (eligibleTurns.length === 0) {
+    debugLog("no turns submitted after tracing was enabled; skipping");
+    return { emitted: 0 };
+  }
   // A hook that froze past the stale limit and lost the lock must not send what it read.
   if (!(await lock.held())) { debugLog("session lock lost before export; skipping"); return { emitted: 0 }; }
   const exporter = (deps?.exporter ?? otlpExporter)(config);
@@ -189,7 +208,7 @@ async function emitSession(
   const turnIds = new Set(turns.flatMap((t) => t.turnId ?? []));
 
   try {
-    for (const turn of turns) {
+    for (const turn of eligibleTurns) {
       emitted += await emitTurnTree(
         sessionMeta, turn, ctx, {}, visited, 0,
         tracing, already, findSubagentFn, turnIds,
