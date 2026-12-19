@@ -28,7 +28,7 @@ enabled = true
 
 Trust the plugin's hooks. Codex won't run a plugin's hooks until you've reviewed and trusted them, and installing the plugin doesn't do that for you. The reason it asks: hooks run as your user, outside Codex's sandbox. What you're trusting here is three hook definitions in [`plugins/tracing/hooks/hooks.json`](plugins/tracing/hooks/hooks.json) (`PostToolUse`, `Stop`, `SubagentStop`), each running `node "$PLUGIN_ROOT/dist/index.mjs"`. That script reads the session transcript and sends spans to your traceroot host; it writes nothing back into Codex and fails open. Hooks of one session take turns through a lock directory next to the transcript (`<transcript>.traceroot.lock.d`). A hook that waits more than 10 s for it leaves a request in `<transcript>.traceroot.pending.d` and exits, and may start a background copy of the same script (`node dist/index.mjs --drain`, holding `<transcript>.traceroot.drainer.d` while it works) that sends the rest and exits within 2 minutes. Source is in [`plugins/tracing/src/`](plugins/tracing/src/).
 
-Start `codex`. At the "Hooks need review" prompt, choose **Trust all and continue** if you've looked at the above, or **Continue without trusting (hooks won't run)** and review them first under `/hooks`. Note that "all" means every hook awaiting review, not only this plugin's. Codex records a hash of each hook definition in `~/.codex/config.toml`, so you're asked once per definition and again if `hooks.json` changes; the hash does not cover `dist/index.mjs`, so a plugin update that changes the script runs under the existing grant. See [Codex hooks](https://developers.openai.com/codex/hooks).
+Start `codex` and open `/hooks`. Review and approve the three `tracing@traceroot-codex-plugin` hooks. The startup option **Trust all and continue** approves every pending hook. Codex 0.178.0 records both the hook definition (`trusted_hash`) and installed plugin contents (`trusted_content_hash`) in `~/.codex/config.toml`. Review changes and renew approval after updating the plugin, even when `hooks.json` stays the same. See [Codex hooks](https://developers.openai.com/codex/hooks).
 
 Running Codex non-interactively (`codex exec`, the SDK, CI, containers)? There is no prompt there and untrusted hooks are skipped without an error. See [Headless runs](#headless-runs).
 
@@ -67,28 +67,27 @@ Resolved highest-precedence first: env vars → project `.codex/traceroot.json` 
 
 ## Headless runs
 
-Non-interactive Codex never shows the trust prompt, so untrusted hooks are skipped silently and no traces are sent. Trust has to be in place before the run. Every route below grants the same thing as the interactive prompt: permission for `dist/index.mjs` to run as your user, outside the sandbox, after each tool call and at the end of each turn. Read `hooks/hooks.json` and the script before you grant it. In order of preference:
+`codex exec` cannot prompt for approval. Run interactive Codex once with the same installed plugin and Codex home, then review and approve the three tracing hooks under `/hooks`. For CI, use a staging environment with the same Codex version, platform and plugin files. Copy only the three complete `[hooks.state."tracing@traceroot-codex-plugin:…"]` tables from its `config.toml` into the config used by the job. Replace existing tables with the same keys to avoid duplicate TOML entries.
 
-1. **Trust interactively, then carry the entries over.** Run `codex` once somewhere you can answer the prompt, trust the hooks, then copy the three `[hooks.state."tracing@traceroot-codex-plugin:…"]` tables Codex wrote to `~/.codex/config.toml` into the config your headless environment uses. The hashes come from your own Codex, so there is nothing to take on faith.
+On Codex 0.178.0, keep both `trusted_hash` and `trusted_content_hash` in each table. The `trusted_hash` values previously published here for Codex 0.135–0.163 differ from the definitions computed by 0.178.0. With those old entries, Codex can report `PostToolUse Failed` and `Stop Failed` before starting Node. Adding a content hash alone won’t fix a mismatched definition. Even a matching definition without a content hash relies on [legacy approval migration](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/hooks/src/engine/plugin_trust.rs), which can fail after the installed files change. If you used those examples, back up `config.toml`, remove only the three old tracing tables and restart interactive Codex. Review the installed files and approve those hooks in `/hooks` before copying the new tables. Leave other hooks and the `.hook-trust` directory intact.
 
-2. **Write the entries yourself.** If you can't run Codex interactively anywhere, these are the entries Codex generates for the `hooks.json` shipped in plugin 0.1.1 and 0.2.0 (verified on Codex 0.135 through 0.163):
+For a headless installation without an interactive prompt, review the installed plugin first. Run [`scripts/hook-trust.mjs`](scripts/hook-trust.mjs) with Node 22+ in the same environment as the job, with `codex` on PATH. Keep the script outside the installed plugin directory.
 
-   ```toml
-   [hooks.state."tracing@traceroot-codex-plugin:hooks/hooks.json:post_tool_use:0:0"]
-   trusted_hash = "sha256:e186b7bd1e81cc36c633fa41eb92565fb99bee4470cea20c9bdf50a1841d7016"
+```bash
+node scripts/hook-trust.mjs
+```
 
-   [hooks.state."tracing@traceroot-codex-plugin:hooks/hooks.json:subagent_stop:0:0"]
-   trusted_hash = "sha256:4fbd2c77d57fa709355544c2b1253759b341497b6e0af8d07ff8e0651fee12bb"
+The script asks Codex 0.178.0 for `hooks/list`, reports paths and trust status on stderr, and prints proposed TOML on stdout. It does not edit `config.toml`. Verify the paths and bundle before replacing the three tracing tables. The hashes identify the files on disk and do not establish their origin. Do not pipe the output into your config or regenerate approvals automatically on each run.
 
-   [hooks.state."tracing@traceroot-codex-plugin:hooks/hooks.json:stop:0:0"]
-   trusted_hash = "sha256:0342f9f2f04f3c2f99a2098d368a741f90315ded92d73a5d3a6d1198d7ebb100"
-   ```
+Check with `codex exec --skip-git-repo-check "Run echo hello, then reply ok." < /dev/null`. Expect `hook: Stop Completed` and a trace in traceroot.
 
-   Know what these are before pasting them. Each hash covers one hook definition (event, command string, timeout, status message) from `hooks/hooks.json`, not the code in `dist/index.mjs`. So they stay valid across plugin updates even though the script changed, and they stop matching if `hooks.json` changes, in which case Codex treats the hooks as untrusted again. To check them, trust the hooks once in an interactive session and compare with what Codex writes to `config.toml`, or read the current `hooks.json` at the tag you installed. If they don't match, don't paste; review the hooks again.
+### Troubleshooting
 
-3. **`codex exec --dangerously-bypass-hook-trust`**, as a last resort. This skips the trust check for every hook in that run, not only this plugin's. It's intended for one-off automation that vets hook sources elsewhere, not as the standing flag in a CI job; use 1 or 2 for that.
+**No hook lines.** Check that the plugin and hooks are enabled and that the headless run uses the config where you approved the hooks.
 
-To check a headless setup, run `codex exec --skip-git-repo-check "echo hello" < /dev/null`. The output should include `hook: Stop Completed`, and a trace should appear in traceroot. If there are no `hook:` lines, the hooks aren't trusted. If the hooks run but no trace appears, check `api_key` and `host_url`.
+**Hook failed before Node started.** Codex 0.178.0 [verifies plugin contents before launching the command](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/hooks/src/engine/command_runner.rs). Check `/hooks` for changed files and confirm Codex can read the plugin and write to `$CODEX_HOME/.hook-trust` (normally `~/.codex/.hook-trust`). If using an app-server client, inspect `hooks/list` for warnings and trust status. For a run through that client, check `hook/completed` under `params.run.entries` for error text.
+
+**Hook completed without a trace.** Check `api_key` and `host_url` in the traceroot configuration.
 
 ## Images
 
