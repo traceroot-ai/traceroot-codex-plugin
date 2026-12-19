@@ -6,7 +6,7 @@ import { makeSpanId } from "../src/ids.js";
 import { loadEmittedSpanIds } from "../src/sidecar.js";
 import { estimateSpanBytes } from "../src/size.js";
 import {
-  copyFixture, distinctIds, endSpans, failed, ids, makeSpans, OK, recorder, ScriptedExporter, testConfig, writeRollout,
+  copyFixture, distinctIds, endSpans, failed, ids, makeSpans, OK, markAllTurnsSubmitted, recorder, ScriptedExporter, testConfig, writeRollout,
 } from "./helpers.js";
 
 const MiB = 1024 * 1024;
@@ -107,6 +107,7 @@ const deps = (exporter: ScriptedExporter) => ({
 describe("dispatch with a request per span", () => {
   it("sends every request before it shuts the exporter down", async () => {
     const transcript = await copyFixture();
+    await markAllTurnsSubmitted(transcript, config);
     let stopped = false;
     const late: string[] = [];
     const inner = new ScriptedExporter((spans) => {
@@ -140,6 +141,7 @@ describe("dispatch with a request that fails", () => {
       { timestamp: at(6), type: "event_msg", payload: { type: "task_complete", turn_id: "t1", last_agent_message: "done" } },
     );
     const transcript = await writeRollout(lines);
+    await markAllTurnsSubmitted(transcript, config);
 
     // Each 1 MiB tool span needs a request of its own under a 1.5 MiB budget.
     const big2 = { ...config, maxChars: 2 * MiB, maxRequestBytes: 1.5 * MiB };
@@ -172,6 +174,7 @@ describe("dispatch with a tool call whose rollout entry has a missing or non-str
     ]);
 
     const exporter = new ScriptedExporter();
+    await markAllTurnsSubmitted(transcript, config);
     await dispatch({ transcript_path: transcript }, config, deps(exporter));
     expect(exporter.calls.flat()).toHaveLength(3);
     expect(await loadEmittedSpanIds(transcript)).toEqual(new Set(ids(exporter.calls.flat())));
