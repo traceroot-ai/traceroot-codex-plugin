@@ -1940,7 +1940,7 @@ var init_esm$2 = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/suppress-tracing.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/suppress-tracing.js
 var require_suppress_tracing = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isTracingSuppressed = exports.unsuppressTracing = exports.suppressTracing = void 0;
@@ -1960,7 +1960,7 @@ var require_suppress_tracing = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/constants.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/constants.js
 var require_constants = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BAGGAGE_MAX_TOTAL_LENGTH = exports.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS = exports.BAGGAGE_MAX_NAME_VALUE_PAIRS = exports.BAGGAGE_HEADER = exports.BAGGAGE_ITEMS_SEPARATOR = exports.BAGGAGE_PROPERTIES_SEPARATOR = exports.BAGGAGE_KEY_PAIR_SEPARATOR = void 0;
@@ -1974,7 +1974,7 @@ var require_constants = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/utils.js
 var require_utils$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.parseKeyPairsIntoRecord = exports.parseBaggageHeaderString = exports.parsePairKeyValue = exports.getKeyPairs = exports.serializeKeyPairs = void 0;
@@ -2027,7 +2027,9 @@ var require_utils$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	/**
 	* Parses a single baggage header string into the provided record, applying limits defined in this package.
 	* Uses indexOf/substring in a while loop to avoid allocating a full array of split entries.
-	* Returns the updated pair count so callers can track totals across multiple header values.
+	* Every entry that is parsed counts against the limits, whether or not it turns out to be valid,
+	* so that the limits also bound the work done for a header made of entries that are rejected.
+	* Returns the updated entry count and size so callers can track totals across multiple header values.
 	*/
 	function parseBaggageHeaderString(value, baggage, count, totalSize) {
 		let start = 0;
@@ -2036,17 +2038,15 @@ var require_utils$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 			const entryEnd = end === -1 ? value.length : end;
 			const entryLength = entryEnd - start;
 			if (entryLength <= constants_1.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS) {
+				const entrySize = (count === 0 ? 0 : 1) + entryLength;
+				if (totalSize + entrySize > constants_1.BAGGAGE_MAX_TOTAL_LENGTH) break;
+				count++;
+				totalSize += entrySize;
 				const keyPair = parsePairKeyValue(value.substring(start, entryEnd));
-				if (keyPair) {
-					const entrySize = (count === 0 ? 0 : 1) + entryLength;
-					if (totalSize + entrySize > constants_1.BAGGAGE_MAX_TOTAL_LENGTH) break;
-					baggage[keyPair.key] = keyPair.metadata ? {
-						value: keyPair.value,
-						metadata: keyPair.metadata
-					} : { value: keyPair.value };
-					count++;
-					totalSize += entrySize;
-				}
+				if (keyPair) baggage[keyPair.key] = keyPair.metadata ? {
+					value: keyPair.value,
+					metadata: keyPair.metadata
+				} : { value: keyPair.value };
 			}
 			if (end === -1) break;
 			start = end + 1;
@@ -2070,7 +2070,7 @@ var require_utils$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/propagation/W3CBaggagePropagator.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/baggage/propagation/W3CBaggagePropagator.js
 var require_W3CBaggagePropagator = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.W3CBaggagePropagator = void 0;
@@ -2101,8 +2101,8 @@ var require_W3CBaggagePropagator = /* @__PURE__ */ __commonJSMin(((exports) => {
 			let count = 0;
 			let totalSize = 0;
 			if (Array.isArray(headerValue)) for (let i = 0; i < headerValue.length; i++) [count, totalSize] = (0, utils_1.parseBaggageHeaderString)(headerValue[i], baggage, count, totalSize);
-			else [count] = (0, utils_1.parseBaggageHeaderString)(headerValue, baggage, count, totalSize);
-			if (count === 0) return context$1;
+			else (0, utils_1.parseBaggageHeaderString)(headerValue, baggage, count, totalSize);
+			if (Object.keys(baggage).length === 0) return context$1;
 			return api_1.propagation.setBaggage(context$1, api_1.propagation.createBaggage(baggage));
 		}
 		fields() {
@@ -2113,7 +2113,7 @@ var require_W3CBaggagePropagator = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/anchored-clock.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/anchored-clock.js
 var require_anchored_clock = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AnchoredClock = void 0;
@@ -2162,7 +2162,7 @@ var require_anchored_clock = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/attributes.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/attributes.js
 var require_attributes = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isAttributeValue = exports.isAttributeKey = exports.sanitizeAttributes = void 0;
@@ -2225,7 +2225,7 @@ var require_attributes = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/logging-error-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/logging-error-handler.js
 var require_logging_error_handler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.loggingErrorHandler = void 0;
@@ -2269,7 +2269,7 @@ var require_logging_error_handler = /* @__PURE__ */ __commonJSMin(((exports) => 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/global-error-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/global-error-handler.js
 var require_global_error_handler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.globalErrorHandler = exports.setGlobalErrorHandler = void 0;
@@ -2296,7 +2296,7 @@ var require_global_error_handler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/environment.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/environment.js
 var require_environment = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getStringListFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = exports.getNumberFromEnv = void 0;
@@ -2372,7 +2372,7 @@ var require_environment = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/globalThis.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/globalThis.js
 var require_globalThis = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports._globalThis = void 0;
@@ -2383,11 +2383,11 @@ var require_globalThis = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/version.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/version.js
 var require_version$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.VERSION = void 0;
-	exports.VERSION = "2.11.0";
+	exports.VERSION = "2.12.2";
 }));
 
 //#endregion
@@ -4475,7 +4475,7 @@ var init_esm$1 = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/semconv.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/semconv.js
 var require_semconv$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ATTR_PROCESS_RUNTIME_NAME = void 0;
@@ -4490,7 +4490,7 @@ var require_semconv$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
 var require_sdk_info = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SDK_INFO = void 0;
@@ -4507,7 +4507,7 @@ var require_sdk_info = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/node/index.js
 var require_node$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.otperformance = exports.SDK_INFO = exports._globalThis = exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = void 0;
@@ -4557,7 +4557,7 @@ var require_node$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/platform/index.js
 var require_platform$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getStringFromEnv = exports.getBooleanFromEnv = exports.otperformance = exports._globalThis = exports.SDK_INFO = void 0;
@@ -4607,7 +4607,7 @@ var require_platform$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/time.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/time.js
 var require_time = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.addHrTimes = exports.isTimeInput = exports.isTimeInputHrTime = exports.hrTimeToSeconds = exports.hrTimeToMilliseconds = exports.hrTimeToMicroseconds = exports.hrTimeToNanoseconds = exports.hrTimeToTimeStamp = exports.hrTimeDuration = exports.timeInputToHrTime = exports.hrTime = exports.getTimeOrigin = exports.millisToHrTime = void 0;
@@ -4741,7 +4741,7 @@ var require_time = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/timer-util.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/common/timer-util.js
 var require_timer_util = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.unrefTimer = void 0;
@@ -4756,7 +4756,7 @@ var require_timer_util = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/ExportResult.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/ExportResult.js
 var require_ExportResult = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ExportResultCode = void 0;
@@ -4768,7 +4768,7 @@ var require_ExportResult = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/propagation/composite.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/propagation/composite.js
 var require_composite = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.CompositePropagator = void 0;
@@ -4834,7 +4834,7 @@ var require_composite = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/internal/validators.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/internal/validators.js
 var require_validators = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.validateValue = exports.validateKey = void 0;
@@ -4867,13 +4867,14 @@ var require_validators = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/TraceState.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/TraceState.js
 var require_TraceState = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TraceState = void 0;
 	const validators_1 = require_validators();
 	const MAX_TRACE_STATE_ITEMS = 32;
 	const MAX_TRACE_STATE_LEN = 512;
+	const MAX_RAW_TRACE_STATE_LEN = 4 * MAX_TRACE_STATE_LEN;
 	const LIST_MEMBERS_SEPARATOR = ",";
 	const LIST_MEMBER_KEY_VALUE_SPLITTER = "=";
 	/**
@@ -4890,7 +4891,7 @@ var require_TraceState = /* @__PURE__ */ __commonJSMin(((exports) => {
 		_rawTraceState;
 		_internalState;
 		constructor(rawTraceState) {
-			this._rawTraceState = typeof rawTraceState === "string" ? rawTraceState : "";
+			this._rawTraceState = typeof rawTraceState === "string" && rawTraceState.length <= MAX_RAW_TRACE_STATE_LEN ? rawTraceState : "";
 			this._length = this._rawTraceState.length;
 		}
 		set(key, value) {
@@ -4962,7 +4963,7 @@ var require_TraceState = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/W3CTraceContextPropagator.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/W3CTraceContextPropagator.js
 var require_W3CTraceContextPropagator = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.W3CTraceContextPropagator = exports.parseTraceParent = exports.TRACE_STATE_HEADER = exports.TRACE_PARENT_HEADER = void 0;
@@ -4973,6 +4974,7 @@ var require_W3CTraceContextPropagator = /* @__PURE__ */ __commonJSMin(((exports)
 	exports.TRACE_STATE_HEADER = "tracestate";
 	const VERSION = "00";
 	const TRACE_PARENT_REGEX = /* @__PURE__ */ new RegExp(`^\\s?((?!ff)[\\da-f]{2})-((?![0]{32})[\\da-f]{32})-((?![0]{16})[\\da-f]{16})-([\\da-f]{2})(-.*)?\\s?$`);
+	const MAX_TRACEPARENT_LEN = 256;
 	/**
 	* Parses information from the [traceparent] span tag and converts it into {@link SpanContext}
 	* @param traceParent - A meta property that comes from server.
@@ -4984,6 +4986,7 @@ var require_W3CTraceContextPropagator = /* @__PURE__ */ __commonJSMin(((exports)
 	*     For more information see {@link https://www.w3.org/TR/trace-context/}
 	*/
 	function parseTraceParent(traceParent) {
+		if (traceParent.length > MAX_TRACEPARENT_LEN) return null;
 		const match = TRACE_PARENT_REGEX.exec(traceParent);
 		if (!match) return null;
 		if (match[1] === "00" && match[5]) return null;
@@ -5031,7 +5034,7 @@ var require_W3CTraceContextPropagator = /* @__PURE__ */ __commonJSMin(((exports)
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/rpc-metadata.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/trace/rpc-metadata.js
 var require_rpc_metadata = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getRPCMetadata = exports.deleteRPCMetadata = exports.setRPCMetadata = exports.RPCType = void 0;
@@ -5055,7 +5058,7 @@ var require_rpc_metadata = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/lodash.merge.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/lodash.merge.js
 var require_lodash_merge = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isPlainObject = void 0;
@@ -5179,7 +5182,7 @@ var require_lodash_merge = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/merge.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/merge.js
 var require_merge = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.merge = void 0;
@@ -5293,7 +5296,7 @@ var require_merge = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/timeout.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/timeout.js
 var require_timeout = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.callWithTimeout = exports.TimeoutError = void 0;
@@ -5335,7 +5338,7 @@ var require_timeout = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/url.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/url.js
 var require_url = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isUrlIgnored = exports.urlMatches = void 0;
@@ -5358,7 +5361,7 @@ var require_url = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/promise.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/promise.js
 var require_promise = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.Deferred = void 0;
@@ -5386,7 +5389,7 @@ var require_promise = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/callback.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/callback.js
 var require_callback = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BindOnceFuture = void 0;
@@ -5425,7 +5428,7 @@ var require_callback = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/utils/configuration.js
 var require_configuration = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.diagLogLevelFromString = void 0;
@@ -5456,7 +5459,7 @@ var require_configuration = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/internal/exporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/internal/exporter.js
 var require_exporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports._export = void 0;
@@ -5477,7 +5480,7 @@ var require_exporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+core@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+core@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/core/build/src/index.js
 var require_src$7 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.diagLogLevelFromString = exports.BindOnceFuture = exports.urlMatches = exports.isUrlIgnored = exports.callWithTimeout = exports.TimeoutError = exports.merge = exports.TraceState = exports.unsuppressTracing = exports.suppressTracing = exports.isTracingSuppressed = exports.setRPCMetadata = exports.getRPCMetadata = exports.deleteRPCMetadata = exports.RPCType = exports.parseTraceParent = exports.W3CTraceContextPropagator = exports.TRACE_STATE_HEADER = exports.TRACE_PARENT_HEADER = exports.CompositePropagator = exports.otperformance = exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = exports._globalThis = exports.SDK_INFO = exports.parseKeyPairsIntoRecord = exports.ExportResultCode = exports.unrefTimer = exports.timeInputToHrTime = exports.millisToHrTime = exports.isTimeInputHrTime = exports.isTimeInput = exports.hrTimeToTimeStamp = exports.hrTimeToSeconds = exports.hrTimeToNanoseconds = exports.hrTimeToMilliseconds = exports.hrTimeToMicroseconds = exports.hrTimeDuration = exports.hrTime = exports.getTimeOrigin = exports.addHrTimes = exports.loggingErrorHandler = exports.setGlobalErrorHandler = exports.globalErrorHandler = exports.sanitizeAttributes = exports.isAttributeValue = exports.AnchoredClock = exports.W3CBaggagePropagator = void 0;
@@ -21701,7 +21704,7 @@ var require_protobuf$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/AggregationTemporality.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/AggregationTemporality.js
 var require_AggregationTemporality = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AggregationTemporality = void 0;
@@ -21716,7 +21719,7 @@ var require_AggregationTemporality = /* @__PURE__ */ __commonJSMin(((exports) =>
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricData.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricData.js
 var require_MetricData = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.DataPointType = exports.InstrumentType = void 0;
@@ -21764,7 +21767,7 @@ var require_MetricData = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/utils.js
 var require_utils$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.equalsCaseInsensitive = exports.binarySearchUB = exports.setEquals = exports.callWithTimeout = exports.TimeoutError = exports.instrumentationScopeId = exports.hashAttributes = void 0;
@@ -21856,7 +21859,7 @@ var require_utils$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/types.js
 var require_types$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AggregatorKind = void 0;
@@ -21872,7 +21875,7 @@ var require_types$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Drop.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Drop.js
 var require_Drop = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.DropAggregator = void 0;
@@ -21889,7 +21892,7 @@ var require_Drop = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Histogram.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Histogram.js
 var require_Histogram = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.HistogramAggregator = exports.HistogramAccumulation = void 0;
@@ -22049,7 +22052,7 @@ var require_Histogram = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/Buckets.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/Buckets.js
 var require_Buckets = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.Buckets = void 0;
@@ -22288,7 +22291,7 @@ var require_Buckets = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/ieee754.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/ieee754.js
 var require_ieee754 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isPowerOfTwo = exports.getNormalBase2 = exports.MIN_VALUE = exports.MAX_NORMAL_EXPONENT = exports.MIN_NORMAL_EXPONENT = void 0;
@@ -22372,7 +22375,7 @@ var require_ieee754 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/util.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/util.js
 var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.nextGreaterSquare = exports.ldexp = void 0;
@@ -22415,7 +22418,7 @@ var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/types.js
 var require_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MappingError = void 0;
@@ -22424,7 +22427,7 @@ var require_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/ExponentMapping.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/ExponentMapping.js
 var require_ExponentMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ExponentMapping = void 0;
@@ -22483,7 +22486,7 @@ var require_ExponentMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/LogarithmMapping.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/LogarithmMapping.js
 var require_LogarithmMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.LogarithmMapping = void 0;
@@ -22554,7 +22557,7 @@ var require_LogarithmMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/getMapping.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/exponential-histogram/mapping/getMapping.js
 var require_getMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMapping = void 0;
@@ -22582,7 +22585,7 @@ var require_getMapping = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/ExponentialHistogram.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/ExponentialHistogram.js
 var require_ExponentialHistogram = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = void 0;
@@ -22991,7 +22994,7 @@ var require_ExponentialHistogram = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/LastValue.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/LastValue.js
 var require_LastValue = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.LastValueAggregator = exports.LastValueAccumulation = void 0;
@@ -23064,7 +23067,7 @@ var require_LastValue = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Sum.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/Sum.js
 var require_Sum = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SumAggregator = exports.SumAccumulation = void 0;
@@ -23147,7 +23150,7 @@ var require_Sum = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/aggregator/index.js
 var require_aggregator = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SumAggregator = exports.SumAccumulation = exports.LastValueAggregator = exports.LastValueAccumulation = exports.ExponentialHistogramAggregator = exports.ExponentialHistogramAccumulation = exports.HistogramAggregator = exports.HistogramAccumulation = exports.DropAggregator = void 0;
@@ -23213,7 +23216,7 @@ var require_aggregator = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/Aggregation.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/Aggregation.js
 var require_Aggregation = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.DEFAULT_AGGREGATION = exports.EXPONENTIAL_HISTOGRAM_AGGREGATION = exports.HISTOGRAM_AGGREGATION = exports.LAST_VALUE_AGGREGATION = exports.SUM_AGGREGATION = exports.DROP_AGGREGATION = exports.DefaultAggregation = exports.ExponentialHistogramAggregation = exports.ExplicitBucketHistogramAggregation = exports.HistogramAggregation = exports.LastValueAggregation = exports.SumAggregation = exports.DropAggregation = void 0;
@@ -23353,7 +23356,7 @@ var require_Aggregation = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/AggregationOption.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/AggregationOption.js
 var require_AggregationOption = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.toAggregation = exports.AggregationType = void 0;
@@ -23389,7 +23392,7 @@ var require_AggregationOption = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/AggregationSelector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/AggregationSelector.js
 var require_AggregationSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.DEFAULT_AGGREGATION_TEMPORALITY_SELECTOR = exports.DEFAULT_AGGREGATION_SELECTOR = void 0;
@@ -23404,7 +23407,7 @@ var require_AggregationSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/semconv.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/semconv.js
 var require_semconv$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ATTR_ERROR_TYPE = exports.METRIC_OTEL_SDK_METRIC_READER_COLLECTION_DURATION = exports.OTEL_COMPONENT_TYPE_VALUE_PERIODIC_METRIC_READER = exports.ATTR_OTEL_COMPONENT_TYPE = exports.ATTR_OTEL_COMPONENT_NAME = void 0;
@@ -23492,7 +23495,7 @@ var require_semconv$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricReaderMetrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricReaderMetrics.js
 var require_MetricReaderMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MetricReaderMetrics = void 0;
@@ -23530,15 +23533,15 @@ var require_MetricReaderMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/version.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/version.js
 var require_version$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.VERSION = void 0;
-	exports.VERSION = "2.11.0";
+	exports.VERSION = "2.12.2";
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricReader.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricReader.js
 var require_MetricReader = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MetricReader = void 0;
@@ -23634,7 +23637,7 @@ var require_MetricReader = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricDataSplitter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/MetricDataSplitter.js
 var require_MetricDataSplitter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.splitMetricData = void 0;
@@ -23707,7 +23710,7 @@ var require_MetricDataSplitter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/PeriodicExportingMetricReader.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/PeriodicExportingMetricReader.js
 var require_PeriodicExportingMetricReader = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.PeriodicExportingMetricReader = void 0;
@@ -23846,7 +23849,7 @@ var require_PeriodicExportingMetricReader = /* @__PURE__ */ __commonJSMin(((expo
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/InMemoryMetricExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/InMemoryMetricExporter.js
 var require_InMemoryMetricExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.InMemoryMetricExporter = void 0;
@@ -23899,7 +23902,7 @@ var require_InMemoryMetricExporter = /* @__PURE__ */ __commonJSMin(((exports) =>
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/ConsoleMetricExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/export/ConsoleMetricExporter.js
 var require_ConsoleMetricExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ConsoleMetricExporter = void 0;
@@ -23947,7 +23950,7 @@ var require_ConsoleMetricExporter = /* @__PURE__ */ __commonJSMin(((exports) => 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/default-service-name.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/default-service-name.js
 var require_default_service_name = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports._clearDefaultServiceNameCache = exports.defaultServiceName = void 0;
@@ -23975,7 +23978,7 @@ var require_default_service_name = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/utils.js
 var require_utils$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isPromiseLike = void 0;
@@ -23986,7 +23989,7 @@ var require_utils$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/ResourceImpl.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/ResourceImpl.js
 var require_ResourceImpl = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.defaultResource = exports.emptyResource = exports.resourceFromDetectedResource = exports.resourceFromAttributes = void 0;
@@ -24099,7 +24102,7 @@ var require_ResourceImpl = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detect-resources.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detect-resources.js
 var require_detect_resources = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.detectResources = void 0;
@@ -24126,7 +24129,7 @@ var require_detect_resources = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/EnvDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/EnvDetector.js
 var require_EnvDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.envDetector = void 0;
@@ -24207,7 +24210,7 @@ var require_EnvDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/semconv.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/semconv.js
 var require_semconv$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ATTR_WEBENGINE_VERSION = exports.ATTR_WEBENGINE_NAME = exports.ATTR_WEBENGINE_DESCRIPTION = exports.ATTR_SERVICE_NAMESPACE = exports.ATTR_SERVICE_INSTANCE_ID = exports.ATTR_PROCESS_RUNTIME_VERSION = exports.ATTR_PROCESS_RUNTIME_NAME = exports.ATTR_PROCESS_RUNTIME_DESCRIPTION = exports.ATTR_PROCESS_PID = exports.ATTR_PROCESS_OWNER = exports.ATTR_PROCESS_EXECUTABLE_PATH = exports.ATTR_PROCESS_EXECUTABLE_NAME = exports.ATTR_PROCESS_COMMAND_ARGS = exports.ATTR_PROCESS_COMMAND = exports.ATTR_OS_VERSION = exports.ATTR_OS_TYPE = exports.ATTR_K8S_POD_NAME = exports.ATTR_K8S_NAMESPACE_NAME = exports.ATTR_K8S_DEPLOYMENT_NAME = exports.ATTR_K8S_CLUSTER_NAME = exports.ATTR_HOST_TYPE = exports.ATTR_HOST_NAME = exports.ATTR_HOST_IMAGE_VERSION = exports.ATTR_HOST_IMAGE_NAME = exports.ATTR_HOST_IMAGE_ID = exports.ATTR_HOST_ID = exports.ATTR_HOST_ARCH = exports.ATTR_CONTAINER_NAME = exports.ATTR_CONTAINER_IMAGE_TAGS = exports.ATTR_CONTAINER_IMAGE_NAME = exports.ATTR_CONTAINER_ID = exports.ATTR_CLOUD_REGION = exports.ATTR_CLOUD_PROVIDER = exports.ATTR_CLOUD_AVAILABILITY_ZONE = exports.ATTR_CLOUD_ACCOUNT_ID = void 0;
@@ -24525,25 +24528,31 @@ var require_semconv$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/execAsync.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/execAsync.js
 var require_execAsync = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
-	exports.execAsync = void 0;
+	exports.execFileAsync = exports.execAsync = void 0;
 	const child_process = __require("child_process");
 	const util = __require("util");
 	exports.execAsync = util.promisify(child_process.exec);
+	exports.execFileAsync = util.promisify(child_process.execFile);
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-darwin.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-darwin.js
 var require_getMachineId_darwin = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
 	const execAsync_1 = require_execAsync();
 	const api_1 = (init_esm$2(), __toCommonJS(esm_exports$2));
+	const EXEC_TIMEOUT_MS = 5e3;
 	async function getMachineId() {
 		try {
-			const idLine = (await (0, execAsync_1.execAsync)("ioreg -rd1 -c \"IOPlatformExpertDevice\"")).stdout.split("\n").find((line) => line.includes("IOPlatformUUID"));
+			const idLine = (await (0, execAsync_1.execFileAsync)("/usr/sbin/ioreg", [
+				"-rd1",
+				"-c",
+				"IOPlatformExpertDevice"
+			], { timeout: EXEC_TIMEOUT_MS })).stdout.split("\n").find((line) => line.includes("IOPlatformUUID"));
 			if (!idLine) return;
 			const parts = idLine.split("\" = \"");
 			if (parts.length === 2) return parts[1].slice(0, -1);
@@ -24555,7 +24564,7 @@ var require_getMachineId_darwin = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-linux.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-linux.js
 var require_getMachineId_linux = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
@@ -24572,13 +24581,14 @@ var require_getMachineId_linux = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-bsd.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-bsd.js
 var require_getMachineId_bsd = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
 	const fs_1 = __require("fs");
 	const execAsync_1 = require_execAsync();
 	const api_1 = (init_esm$2(), __toCommonJS(esm_exports$2));
+	const EXEC_TIMEOUT_MS = 5e3;
 	async function getMachineId() {
 		try {
 			return (await fs_1.promises.readFile("/etc/hostid", { encoding: "utf8" })).trim();
@@ -24586,7 +24596,7 @@ var require_getMachineId_bsd = /* @__PURE__ */ __commonJSMin(((exports) => {
 			api_1.diag.debug(`error reading machine id: ${e}`);
 		}
 		try {
-			return (await (0, execAsync_1.execAsync)("kenv -q smbios.system.uuid")).stdout.trim();
+			return (await (0, execAsync_1.execFileAsync)("/bin/kenv", ["-q", "smbios.system.uuid"], { timeout: EXEC_TIMEOUT_MS })).stdout.trim();
 		} catch (e) {
 			api_1.diag.debug(`error reading machine id: ${e}`);
 		}
@@ -24595,7 +24605,7 @@ var require_getMachineId_bsd = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-win.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-win.js
 var require_getMachineId_win = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
@@ -24617,7 +24627,7 @@ var require_getMachineId_win = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-unsupported.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId-unsupported.js
 var require_getMachineId_unsupported = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
@@ -24629,7 +24639,7 @@ var require_getMachineId_unsupported = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/machine-id/getMachineId.js
 var require_getMachineId = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getMachineId = void 0;
@@ -24659,7 +24669,7 @@ var require_getMachineId = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/utils.js
 var require_utils = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.normalizeType = exports.normalizeArch = void 0;
@@ -24683,7 +24693,7 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/HostDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/HostDetector.js
 var require_HostDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.hostDetector = void 0;
@@ -24708,7 +24718,7 @@ var require_HostDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/OSDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/OSDetector.js
 var require_OSDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.osDetector = void 0;
@@ -24731,7 +24741,7 @@ var require_OSDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/ProcessDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/ProcessDetector.js
 var require_ProcessDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.processDetector = void 0;
@@ -24771,7 +24781,7 @@ var require_ProcessDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/ServiceInstanceIdDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/ServiceInstanceIdDetector.js
 var require_ServiceInstanceIdDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.serviceInstanceIdDetector = void 0;
@@ -24794,7 +24804,7 @@ var require_ServiceInstanceIdDetector = /* @__PURE__ */ __commonJSMin(((exports)
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/node/index.js
 var require_node$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
@@ -24829,7 +24839,7 @@ var require_node$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/platform/index.js
 var require_platform$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = void 0;
@@ -24861,7 +24871,7 @@ var require_platform$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/NoopDetector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/NoopDetector.js
 var require_NoopDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.noopDetector = exports.NoopDetector = void 0;
@@ -24875,7 +24885,7 @@ var require_NoopDetector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/detectors/index.js
 var require_detectors = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.noopDetector = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = void 0;
@@ -24921,7 +24931,7 @@ var require_detectors = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+resources@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/resources/build/src/index.js
 var require_src$6 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.defaultServiceName = exports.emptyResource = exports.defaultResource = exports.resourceFromAttributes = exports.serviceInstanceIdDetector = exports.processDetector = exports.osDetector = exports.hostDetector = exports.envDetector = exports.detectResources = void 0;
@@ -24992,7 +25002,7 @@ var require_src$6 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/ViewRegistry.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/ViewRegistry.js
 var require_ViewRegistry = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ViewRegistry = void 0;
@@ -25017,7 +25027,7 @@ var require_ViewRegistry = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/InstrumentDescriptor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/InstrumentDescriptor.js
 var require_InstrumentDescriptor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isValidName = exports.isDescriptorCompatibleWith = exports.createInstrumentDescriptorWithView = exports.createInstrumentDescriptor = void 0;
@@ -25058,7 +25068,7 @@ var require_InstrumentDescriptor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/Instruments.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/Instruments.js
 var require_Instruments = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.isObservableInstrument = exports.ObservableUpDownCounterInstrument = exports.ObservableGaugeInstrument = exports.ObservableCounterInstrument = exports.ObservableInstrument = exports.HistogramInstrument = exports.GaugeInstrument = exports.CounterInstrument = exports.UpDownCounterInstrument = exports.SyncInstrument = void 0;
@@ -25178,7 +25188,7 @@ var require_Instruments = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/Meter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/Meter.js
 var require_Meter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.Meter = void 0;
@@ -25266,7 +25276,7 @@ var require_Meter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricStorage.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricStorage.js
 var require_MetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MetricStorage = void 0;
@@ -25297,7 +25307,7 @@ var require_MetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/HashMap.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/HashMap.js
 var require_HashMap = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AttributeHashMap = exports.HashMap = void 0;
@@ -25364,7 +25374,7 @@ var require_HashMap = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/DeltaMetricProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/DeltaMetricProcessor.js
 var require_DeltaMetricProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.DeltaMetricProcessor = void 0;
@@ -25443,7 +25453,7 @@ var require_DeltaMetricProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/TemporalMetricProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/TemporalMetricProcessor.js
 var require_TemporalMetricProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TemporalMetricProcessor = void 0;
@@ -25545,7 +25555,7 @@ var require_TemporalMetricProcessor = /* @__PURE__ */ __commonJSMin(((exports) =
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/AsyncMetricStorage.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/AsyncMetricStorage.js
 var require_AsyncMetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncMetricStorage = void 0;
@@ -25595,7 +25605,7 @@ var require_AsyncMetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/RegistrationConflicts.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/RegistrationConflicts.js
 var require_RegistrationConflicts = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getConflictResolutionRecipe = exports.getDescriptionResolutionRecipe = exports.getTypeConflictResolutionRecipe = exports.getUnitConflictResolutionRecipe = exports.getValueTypeConflictResolutionRecipe = exports.getIncompatibilityDetails = void 0;
@@ -25649,7 +25659,7 @@ var require_RegistrationConflicts = /* @__PURE__ */ __commonJSMin(((exports) => 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricStorageRegistry.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricStorageRegistry.js
 var require_MetricStorageRegistry = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MetricStorageRegistry = void 0;
@@ -25723,7 +25733,7 @@ var require_MetricStorageRegistry = /* @__PURE__ */ __commonJSMin(((exports) => 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MultiWritableMetricStorage.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MultiWritableMetricStorage.js
 var require_MultiWritableMetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MultiMetricStorage = void 0;
@@ -25748,7 +25758,7 @@ var require_MultiWritableMetricStorage = /* @__PURE__ */ __commonJSMin(((exports
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/ObservableResult.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/ObservableResult.js
 var require_ObservableResult = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchObservableResultImpl = exports.ObservableResultImpl = void 0;
@@ -25820,7 +25830,7 @@ var require_ObservableResult = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/ObservableRegistry.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/ObservableRegistry.js
 var require_ObservableRegistry = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ObservableRegistry = void 0;
@@ -25916,7 +25926,7 @@ var require_ObservableRegistry = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/SyncMetricStorage.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/SyncMetricStorage.js
 var require_SyncMetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SyncMetricStorage = void 0;
@@ -25962,7 +25972,7 @@ var require_SyncMetricStorage = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MeterSharedState.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MeterSharedState.js
 var require_MeterSharedState = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MeterSharedState = void 0;
@@ -26051,7 +26061,7 @@ var require_MeterSharedState = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MeterProviderSharedState.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MeterProviderSharedState.js
 var require_MeterProviderSharedState = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MeterProviderSharedState = void 0;
@@ -26089,7 +26099,7 @@ var require_MeterProviderSharedState = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricCollector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/state/MetricCollector.js
 var require_MetricCollector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MetricCollector = void 0;
@@ -26154,7 +26164,7 @@ var require_MetricCollector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/Predicate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/Predicate.js
 var require_Predicate = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ExactPredicate = exports.PatternPredicate = void 0;
@@ -26203,7 +26213,7 @@ var require_Predicate = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/AttributesProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/AttributesProcessor.js
 var require_AttributesProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.createMultiAttributesProcessor = exports.createNoopAttributesProcessor = void 0;
@@ -26284,7 +26294,7 @@ var require_AttributesProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/InstrumentSelector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/InstrumentSelector.js
 var require_InstrumentSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.InstrumentSelector = void 0;
@@ -26312,7 +26322,7 @@ var require_InstrumentSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/MeterSelector.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/MeterSelector.js
 var require_MeterSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MeterSelector = void 0;
@@ -26343,7 +26353,7 @@ var require_MeterSelector = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/View.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/view/View.js
 var require_View = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.View = void 0;
@@ -26450,7 +26460,7 @@ var require_View = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/MeterProvider.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/MeterProvider.js
 var require_MeterProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MeterProvider = void 0;
@@ -26525,7 +26535,7 @@ var require_MeterProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-metrics@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-metrics/build/src/index.js
 var require_src$5 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TimeoutError = exports.createDenyListAttributesProcessor = exports.createAllowListAttributesProcessor = exports.AggregationType = exports.MeterProvider = exports.ConsoleMetricExporter = exports.InMemoryMetricExporter = exports.PeriodicExportingMetricReader = exports.MetricReader = exports.InstrumentType = exports.DataPointType = exports.AggregationTemporality = void 0;
@@ -27682,7 +27692,7 @@ var require_src$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
 var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AbstractAsyncHooksContextManager = void 0;
@@ -27828,7 +27838,7 @@ var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((e
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
 var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncHooksContextManager = void 0;
@@ -27923,7 +27933,7 @@ var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
 var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = void 0;
@@ -28000,7 +28010,7 @@ var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((ex
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
 var require_src$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = exports.AsyncHooksContextManager = void 0;
@@ -28021,7 +28031,106 @@ var require_src$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/enums.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/StackContextManager.js
+var require_StackContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
+	Object.defineProperty(exports, "__esModule", { value: true });
+	exports.StackContextManager = void 0;
+	const api_1 = (init_esm$2(), __toCommonJS(esm_exports$2));
+	/**
+	* StackContextManager can track context for synchronous code (the call
+	* "stack"). It does not track context for asynchronous code (Promises,
+	* async/await).
+	*
+	* This can be useful as a minimal ContextManager in the web/browser
+	* environment, which does not provide a native system for async context
+	* tracking. Web users might consider `@opentelemetry/context-zone` as
+	* an alternative. Node.js users will almost certainly want to use
+	* `AsyncLocalStorageContextManager`.
+	*/
+	var StackContextManager = class {
+		/**
+		* whether the context manager is enabled or not
+		*/
+		_enabled = false;
+		/**
+		* Keeps the reference to current context
+		*/
+		_currentContext = api_1.ROOT_CONTEXT;
+		/**
+		*
+		* @param context
+		* @param target Function to be executed within the context
+		*/
+		_bindFunction(context$1 = api_1.ROOT_CONTEXT, target) {
+			const manager = this;
+			const contextWrapper = function(...args) {
+				return manager.with(context$1, () => target.apply(this, args));
+			};
+			Object.defineProperty(contextWrapper, "length", {
+				enumerable: false,
+				configurable: true,
+				writable: false,
+				value: target.length
+			});
+			return contextWrapper;
+		}
+		/**
+		* Returns the active context
+		*/
+		active() {
+			return this._currentContext;
+		}
+		/**
+		* Binds a the certain context or the active one to the target function and then returns the target
+		* @param context A context (span) to be bind to target
+		* @param target a function or event emitter. When target or one of its callbacks is called,
+		*  the provided context will be used as the active context for the duration of the call.
+		*/
+		bind(context$1, target) {
+			if (context$1 === void 0) context$1 = this.active();
+			if (typeof target === "function") return this._bindFunction(context$1, target);
+			return target;
+		}
+		/**
+		* Disable the context manager (clears the current context)
+		*/
+		disable() {
+			this._currentContext = api_1.ROOT_CONTEXT;
+			this._enabled = false;
+			return this;
+		}
+		/**
+		* Enables the context manager and creates a default(root) context
+		*/
+		enable() {
+			if (this._enabled) return this;
+			this._enabled = true;
+			this._currentContext = api_1.ROOT_CONTEXT;
+			return this;
+		}
+		/**
+		* Calls the callback function [fn] with the provided [context]. If [context] is undefined then it will use the window.
+		* The context will be set as active
+		* @param context
+		* @param fn Callback function
+		* @param thisArg optional receiver to be used for calling fn
+		* @param args optional arguments forwarded to fn
+		*/
+		with(context$1, fn, thisArg, ...args) {
+			const previousContext = this._currentContext;
+			this._currentContext = context$1 || api_1.ROOT_CONTEXT;
+			try {
+				return fn.call(thisArg, ...args);
+			} finally {
+				this._currentContext = previousContext;
+			}
+		}
+	};
+	exports.StackContextManager = StackContextManager;
+}));
+
+//#endregion
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/enums.js
 var require_enums = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ExceptionEventName = void 0;
@@ -28029,7 +28138,7 @@ var require_enums = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/inspect.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/inspect.js
 var require_inspect = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.formatInspect = exports.settledResourceAttributes = exports.inspectCustom = void 0;
@@ -28079,7 +28188,7 @@ var require_inspect = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Span.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Span.js
 var require_Span = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SpanImpl = void 0;
@@ -28386,7 +28495,7 @@ var require_Span = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Sampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Sampler.js
 var require_Sampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SamplingDecision = void 0;
@@ -28415,7 +28524,7 @@ var require_Sampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/semconv.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/semconv.js
 var require_semconv = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTEL_COMPONENT_TYPE_VALUE_SIMPLE_SPAN_PROCESSOR = exports.OTEL_COMPONENT_TYPE_VALUE_BATCHING_SPAN_PROCESSOR = exports.METRIC_OTEL_SDK_SPAN_STARTED = exports.METRIC_OTEL_SDK_SPAN_LIVE = exports.METRIC_OTEL_SDK_PROCESSOR_SPAN_QUEUE_SIZE = exports.METRIC_OTEL_SDK_PROCESSOR_SPAN_QUEUE_CAPACITY = exports.METRIC_OTEL_SDK_PROCESSOR_SPAN_PROCESSED = exports.ATTR_OTEL_SPAN_SAMPLING_RESULT = exports.ATTR_OTEL_SPAN_PARENT_ORIGIN = exports.ATTR_OTEL_COMPONENT_TYPE = exports.ATTR_OTEL_COMPONENT_NAME = void 0;
@@ -28524,7 +28633,7 @@ var require_semconv = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/TracerMetrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/TracerMetrics.js
 var require_TracerMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TracerMetrics = void 0;
@@ -28577,15 +28686,15 @@ var require_TracerMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/version.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/version.js
 var require_version = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.VERSION = void 0;
-	exports.VERSION = "2.11.0";
+	exports.VERSION = "2.12.2";
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Tracer.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/Tracer.js
 var require_Tracer = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.Tracer = void 0;
@@ -28712,7 +28821,7 @@ var require_Tracer = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/MultiSpanProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/MultiSpanProcessor.js
 var require_MultiSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.MultiSpanProcessor = void 0;
@@ -28761,7 +28870,7 @@ var require_MultiSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysOffSampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysOffSampler.js
 var require_AlwaysOffSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AlwaysOffSampler = void 0;
@@ -28779,7 +28888,7 @@ var require_AlwaysOffSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysOnSampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysOnSampler.js
 var require_AlwaysOnSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AlwaysOnSampler = void 0;
@@ -28797,7 +28906,7 @@ var require_AlwaysOnSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/ParentBasedSampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/ParentBasedSampler.js
 var require_ParentBasedSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ParentBasedSampler = void 0;
@@ -28844,7 +28953,7 @@ var require_ParentBasedSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/SpanProcessorMetrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/SpanProcessorMetrics.js
 var require_SpanProcessorMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SpanProcessorMetrics = void 0;
@@ -28908,7 +29017,7 @@ var require_SpanProcessorMetrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/BatchSpanProcessorBase.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/BatchSpanProcessorBase.js
 var require_BatchSpanProcessorBase = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchSpanProcessorBase = void 0;
@@ -29068,7 +29177,7 @@ var require_BatchSpanProcessorBase = /* @__PURE__ */ __commonJSMin(((exports) =>
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/export/BatchSpanProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/export/BatchSpanProcessor.js
 var require_BatchSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchSpanProcessor = void 0;
@@ -29080,7 +29189,7 @@ var require_BatchSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/RandomIdGenerator.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/RandomIdGenerator.js
 var require_RandomIdGenerator = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.RandomIdGenerator = void 0;
@@ -29111,7 +29220,7 @@ var require_RandomIdGenerator = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/node/index.js
 var require_node = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.RandomIdGenerator = exports.BatchSpanProcessor = void 0;
@@ -29132,7 +29241,7 @@ var require_node = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/platform/index.js
 var require_platform = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.RandomIdGenerator = exports.BatchSpanProcessor = void 0;
@@ -29152,7 +29261,7 @@ var require_platform = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/TracerProvider.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/TracerProvider.js
 var require_TracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TracerProvider = void 0;
@@ -29259,7 +29368,7 @@ var require_TracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/ConsoleSpanExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/ConsoleSpanExporter.js
 var require_ConsoleSpanExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ConsoleSpanExporter = void 0;
@@ -29328,7 +29437,7 @@ var require_ConsoleSpanExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/InMemorySpanExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/InMemorySpanExporter.js
 var require_InMemorySpanExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.InMemorySpanExporter = void 0;
@@ -29375,7 +29484,7 @@ var require_InMemorySpanExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/SimpleSpanProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/SimpleSpanProcessor.js
 var require_SimpleSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SimpleSpanProcessor = void 0;
@@ -29446,7 +29555,7 @@ var require_SimpleSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/NoopSpanProcessor.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/export/NoopSpanProcessor.js
 var require_NoopSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.NoopSpanProcessor = void 0;
@@ -29465,7 +29574,7 @@ var require_NoopSpanProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysRecordSampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/AlwaysRecordSampler.js
 var require_AlwaysRecordSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createAlwaysRecordSampler = void 0;
@@ -29495,7 +29604,7 @@ var require_AlwaysRecordSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/TraceIdRatioBasedSampler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/sampler/TraceIdRatioBasedSampler.js
 var require_TraceIdRatioBasedSampler = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TraceIdRatioBasedSampler = void 0;
@@ -29537,10 +29646,17 @@ var require_TraceIdRatioBasedSampler = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace/build/src/index.js
 var require_src$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
-	exports.SamplingDecision = exports.TraceIdRatioBasedSampler = exports.ParentBasedSampler = exports.createAlwaysRecordSampler = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NoopSpanProcessor = exports.SimpleSpanProcessor = exports.InMemorySpanExporter = exports.ConsoleSpanExporter = exports.RandomIdGenerator = exports.BatchSpanProcessor = exports.TracerProvider = void 0;
+	exports.SamplingDecision = exports.TraceIdRatioBasedSampler = exports.ParentBasedSampler = exports.createAlwaysRecordSampler = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NoopSpanProcessor = exports.SimpleSpanProcessor = exports.InMemorySpanExporter = exports.ConsoleSpanExporter = exports.RandomIdGenerator = exports.BatchSpanProcessor = exports.TracerProvider = exports.StackContextManager = void 0;
+	var StackContextManager_1 = require_StackContextManager();
+	Object.defineProperty(exports, "StackContextManager", {
+		enumerable: true,
+		get: function() {
+			return StackContextManager_1.StackContextManager;
+		}
+	});
 	var TracerProvider_1 = require_TracerProvider();
 	Object.defineProperty(exports, "TracerProvider", {
 		enumerable: true,
@@ -29634,7 +29750,7 @@ var require_src$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
 var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.buildSamplerFromEnv = exports.loadDefaultConfig = void 0;
@@ -29709,7 +29825,7 @@ var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
 var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.reconfigureLimits = exports.DEFAULT_ATTRIBUTE_VALUE_LENGTH_LIMIT = exports.DEFAULT_ATTRIBUTE_COUNT_LIMIT = void 0;
@@ -29737,7 +29853,7 @@ var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
 var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BasicTracerProvider = void 0;
@@ -29761,7 +29877,7 @@ var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
 var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchSpanProcessor = void 0;
@@ -29793,7 +29909,7 @@ var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) =
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
 var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SimpleSpanProcessor = void 0;
@@ -29812,7 +29928,7 @@ var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
 var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SamplingDecision = exports.TraceIdRatioBasedSampler = exports.ParentBasedSampler = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.RandomIdGenerator = exports.ConsoleSpanExporter = exports.SimpleSpanProcessor = exports.BatchSpanProcessor = exports.BasicTracerProvider = void 0;
@@ -29895,7 +30011,7 @@ var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
 var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.NodeTracerProvider = void 0;
@@ -29950,7 +30066,7 @@ var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.12.2_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
 var require_src = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TraceIdRatioBasedSampler = exports.SimpleSpanProcessor = exports.SamplingDecision = exports.RandomIdGenerator = exports.ParentBasedSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.ConsoleSpanExporter = exports.BatchSpanProcessor = exports.BasicTracerProvider = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NodeTracerProvider = void 0;
