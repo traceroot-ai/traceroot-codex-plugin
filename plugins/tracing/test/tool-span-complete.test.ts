@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { dispatch } from "../src/emit.js";
 import { makeSpanId } from "../src/ids.js";
-import { memExporter, testConfig, writeRollout } from "./helpers.js";
+import { markAllTurnsSubmitted, memExporter, testConfig, writeRollout } from "./helpers.js";
 
 const png = /data:image\/png;base64,[A-Za-z0-9+/]+=*/.exec(fs.readFileSync(
   path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "rollout-tool-image.jsonl"), "utf-8",
@@ -52,6 +52,7 @@ describe("a tool call whose end event comes before its output item", () => {
     const config = testConfig({ captureImages });
     const mem = new InMemorySpanExporter();
     const transcript = await writeRollout(throughEndEvent);
+    await markAllTurnsSubmitted(transcript, config);
 
     await dispatch({ transcript_path: transcript, hook_event_name: "PostToolUse" }, config, deps(mem));
     expect(tools(mem)).toHaveLength(0);
@@ -68,6 +69,7 @@ describe("a tool call whose end event comes before its output item", () => {
   it("is sent by the next hook once its output item is read, while the turn still runs", async () => {
     const mem = new InMemorySpanExporter();
     const transcript = await writeRollout([...throughEndEvent, outputAndTurnEnd[0]]);
+    await markAllTurnsSubmitted(transcript, testConfig());
 
     await dispatch({ transcript_path: transcript, hook_event_name: "PostToolUse" }, testConfig(), deps(mem));
     const [tool, ...others] = tools(mem);
@@ -80,6 +82,7 @@ describe("a tool call whose end event comes before its output item", () => {
     const transcript = await writeRollout([
       ...throughEndEvent, line(1700, "event_msg", { type: "turn_aborted", turn_id: "turn-shot", reason: "interrupted" }),
     ]);
+    await markAllTurnsSubmitted(transcript, testConfig());
 
     await dispatch({ transcript_path: transcript, hook_event_name: "Stop" }, testConfig(), deps(mem));
     const [tool, ...others] = tools(mem);
@@ -110,7 +113,7 @@ describe("a subagent's tool call still running when the parent's turn ends", () 
     const mem = new InMemorySpanExporter();
     const childDeps = { ...deps(mem), findSubagent: async (id: string) => (id === "thread-child" ? child : undefined) };
     const lsSpanId = makeSpanId("thread-child:call-ls");
-
+    await markAllTurnsSubmitted(parent, testConfig());
     await dispatch({ transcript_path: parent, hook_event_name: "Stop" }, testConfig(), childDeps);
     expect(tools(mem).map((s) => s.spanContext().spanId)).not.toContain(lsSpanId);
 
