@@ -30923,6 +30923,7 @@ function parseRollout(lines) {
 	const userInputFallback = /* @__PURE__ */ new Map();
 	const authoritativeUserInputs = /* @__PURE__ */ new Map();
 	const spawnAgentCallIds = /* @__PURE__ */ new Set();
+	let countedTotal;
 	const ensureStep = (t, at) => {
 		if (!step) {
 			step = {
@@ -31012,6 +31013,16 @@ function parseRollout(lines) {
 					break;
 				case "token_count":
 					if (turn && p.info?.last_token_usage) {
+						const u = p.info.total_token_usage;
+						const total = u && [
+							u.input_tokens,
+							u.cached_input_tokens,
+							u.output_tokens,
+							u.reasoning_output_tokens,
+							u.total_tokens
+						].join();
+						if (total && total === countedTotal) break;
+						if (total) countedTotal = total;
 						const s = ensureStep(turn, at);
 						s.usage = p.info.last_token_usage;
 						s.endTime = at;
