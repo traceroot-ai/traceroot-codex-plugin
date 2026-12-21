@@ -125,6 +125,8 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
   // call_ids of spawn_agent tool calls, so we can read the child thread id from
   // the matching function_call_output ({"agent_id": "..."}).
   const spawnAgentCallIds = new Set<string>();
+  // Running total of the last token_count counted; it spans turns.
+  let countedTotal: string | undefined;
 
   const ensureStep = (t: Turn, at: number): ModelStep => {
     if (!step) {
@@ -213,6 +215,14 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
           break;
         case "token_count":
           if (turn && p.info?.last_token_usage) {
+            // Codex can re-emit a token_count unchanged. With the same running total no
+            // tokens were used since, so counting it again would double the usage.
+            // Compared field by field, so key order does not matter. An event without a
+            // total says nothing about repeats and leaves the last one in place.
+            const u = p.info.total_token_usage;
+            const total = u && [u.input_tokens, u.cached_input_tokens, u.output_tokens, u.reasoning_output_tokens, u.total_tokens].join();
+            if (total && total === countedTotal) break;
+            if (total) countedTotal = total;
             const s = ensureStep(turn, at);
             s.usage = p.info.last_token_usage;
             s.endTime = at;
