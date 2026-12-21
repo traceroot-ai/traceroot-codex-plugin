@@ -31065,8 +31065,10 @@ function parseRollout(lines) {
 				continue;
 			}
 			const s = ensureStep(turn, at);
-			if (p.type === "reasoning") s.reasoning = reasoningText(p);
-			else if (p.type === "message") {
+			if (p.type === "reasoning") {
+				const thought = reasoningText(p);
+				if (thought) s.reasoning = s.reasoning ? `${s.reasoning}\n${thought}` : thought;
+			} else if (p.type === "message") {
 				const text = messageText(p.content);
 				if (p.role === "user") {
 					if (text && !isInjectedFallbackText(text) && !userInputFallback.has(turn)) userInputFallback.set(turn, text);
@@ -31074,7 +31076,7 @@ function parseRollout(lines) {
 						for (const url of messageImages(p.content)) if (!turn.steps.some((t) => t.userImages?.includes(url))) (s.userImages ??= []).push(url);
 					}
 				} else if (p.role !== "developer") {
-					s.text = text;
+					if (text) s.text = s.text ? `${s.text}\n${text}` : text;
 					if (p.role === "assistant" && text) turn.finalOutput = text;
 				}
 			} else if (p.type === "function_call") {
