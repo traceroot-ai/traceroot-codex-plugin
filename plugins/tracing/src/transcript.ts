@@ -268,7 +268,9 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
       }
       const s = ensureStep(turn, at);
       if (p.type === "reasoning") {
-        s.reasoning = reasoningText(p);
+        // A model call can return several reasoning items; keep them all.
+        const thought = reasoningText(p);
+        if (thought) s.reasoning = s.reasoning ? `${s.reasoning}\n${thought}` : thought;
       } else if (p.type === "message") {
         const text = messageText(p.content);
         if (p.role === "user") {
@@ -288,7 +290,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
             }
           }
         } else if (p.role !== "developer") {
-          s.text = text;
+          if (text) s.text = s.text ? `${s.text}\n${text}` : text;
           // Newer Codex versions may fire the Stop hook after the final assistant
           // response_item but before task_complete, without an agent_message event.
           // Treat the latest non-empty assistant message as provisional final
