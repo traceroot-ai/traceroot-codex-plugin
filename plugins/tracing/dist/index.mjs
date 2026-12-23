@@ -84,7 +84,7 @@ async function getConfig(cwd = process.cwd()) {
 		hostUrl: envFirst("TRACEROOT_CODEX_HOST_URL", "TRACEROOT_HOST_URL") ?? globalJson.host_url ?? "https://app.traceroot.ai",
 		environment: envFirst("TRACEROOT_ENVIRONMENT") ?? j.environment,
 		userId: envFirst("TRACEROOT_CODEX_USER_ID") ?? j.user_id,
-		maxChars: ((n) => Number.isFinite(n) ? n : 2e4)(Number(envFirst("TRACEROOT_CODEX_MAX_CHARS") ?? j.max_chars ?? 2e4)),
+		maxChars: ((n) => Number.isFinite(n) && n >= 0 ? n : 2e4)(Number(envFirst("TRACEROOT_CODEX_MAX_CHARS") ?? j.max_chars ?? 2e4)),
 		maxRequestBytes: ((n) => Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_REQUEST_BYTES)(Number(envFirst("TRACEROOT_CODEX_MAX_REQUEST_BYTES") ?? j.max_request_bytes ?? DEFAULT_MAX_REQUEST_BYTES)),
 		debug: truthy(envFirst("TRACEROOT_CODEX_DEBUG") ?? j.debug),
 		failOnError: truthy(envFirst("TRACEROOT_CODEX_FAIL_ON_ERROR") ?? j.fail_on_error),
