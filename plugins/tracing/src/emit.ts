@@ -7,7 +7,7 @@ import { getGitContext } from "./git.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { drainSession, type HandOff, type LockTimings, type SessionLock, withSessionLock } from "./lock.js";
 import { loadEmittedSpanIds, loadSubmittedTurnKeys, markSpansEmitted, recordSubmittedTurnKey, submissionKey } from "./sidecar.js";
-import { bindTurn, recordDelivery } from "./setup.js";
+import { type Attempt, type HookOutput, bindTurn, checkDelivery, currentSetup, recordDelivery } from "./setup.js";
 import { emitSpan, planTurnSpans, type EmitCtx, type PlanOpts } from "./spans.js";
 import { locateSubagentRollout } from "./subagents.js";
 import { parseRollout, readRollout } from "./transcript.js";
@@ -112,31 +112,53 @@ async function emitTurnTree(
   return n;
 }
 
+// A follow-up while Codex is working reuses the turn ID. Never promote an
+// existing prompt into the allowlist when the hook first becomes enabled.
+async function freshTurn(file: string, hook: HookInput, since: number): Promise<boolean> {
+  try {
+    const { sessionMeta, turns } = parseRollout(await readRollout(file));
+    if (sessionMeta.sessionId && sessionMeta.sessionId !== hook.session_id) return false;
+    const turn = turns.find(t => t.turnId === hook.turn_id);
+    if (!turn) return true;
+    // The client can log developer instructions and environment context
+    // before the first submit. They create an empty step in the parser.
+    return turn.startTime >= since && !turn.userInput && !turn.aborted && !turn.completed &&
+      !turn.steps.some(s => s.userImages?.length || s.text || s.reasoning || s.usage || s.toolCalls.length);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"; // First submit can precede file creation.
+  }
+}
+
 export async function dispatch(
   hook: HookInput, config: Config, deps?: Partial<Deps>,
-): Promise<{ emitted: number }> {
+): Promise<{ emitted: number; output?: HookOutput }> {
   const transcript = hook.transcript_path;
   if (!transcript) { debugLog("no transcript_path; skipping"); return { emitted: 0 }; }
-  // A submit cannot be handed off to a drainer: it only retains the rollout
-  // path, not the submitting turn ID. Record before any export lock contention.
   if (hook.hook_event_name === "UserPromptSubmit") {
     const key = submissionKey(config, hook.session_id, hook.turn_id);
-    if (key && !hook.agent_id) {
-      await recordSubmittedTurnKey(transcript, key);
-      await bindTurn(config, hook);
-    }
-    return { emitted: 0 };
+    if (!key || hook.agent_id) return { emitted: 0 };
+    const setup = await currentSetup(config);
+    const since = setup?.armedAt ?? 0;
+    if (!(await freshTurn(transcript, hook, since))) return { emitted: 0 };
+    // Keep the capture boundary with the grant even after setup expires.
+    await recordSubmittedTurnKey(transcript, key, since);
+    const output = setup && (await bindTurn(setup, hook));
+    return output ? { emitted: 0, output } : { emitted: 0 };
   }
+  let delivered: Attempt | undefined;
   // Reading the rollout, exporting and recording what was sent run under the
   // session's lock, so concurrent hooks of one session deliver in the order they read.
   const result = await withSessionLock(
-    transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps), {
+    transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
       timings: deps?.lockTimings,
       endsTurn: hook.hook_event_name === "Stop",
       startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook),
     },
   );
-  // undefined: the hook holding the lock runs again for this one, or this one couldn't ask it to.
+  if (delivered) {
+    const output = await checkDelivery(delivered, config);
+    if (output && !hook.agent_id && hook.hook_event_name !== "SubagentStop") return { emitted: result?.emitted ?? 0, output };
+  }
   return result ?? { emitted: 0 };
 }
 
@@ -146,16 +168,18 @@ export async function drain(hook: HookInput, config: Config, deps?: Partial<Deps
   if (!transcript) return;
   // No hook event of its own: it ends a turn only for a Stop among the runs it serves.
   const session: HookInput = { transcript_path: transcript, cwd: hook.cwd };
+  let delivered: Attempt | undefined;
   await drainSession(
-    transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps), {
+    transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
       timings: deps?.drainTimings,
       startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session),
     },
   );
+  if (delivered) await checkDelivery(delivered, config);
 }
 
 async function emitSession(
-  hook: HookInput, transcript: string, config: Config, lock: SessionLock, handOff: HandOff, deps?: Partial<Deps>,
+  hook: HookInput, transcript: string, config: Config, lock: SessionLock, handOff: HandOff, deps: Partial<Deps> | undefined, onReceipt: (a: Attempt) => void,
 ): Promise<{ emitted: number }> {
   const getGit = deps?.getGit ?? getGitContext;
   const findSubagentFn = deps?.findSubagent ?? locateSubagentRollout;
@@ -193,7 +217,8 @@ async function emitSession(
   const submitted = await loadSubmittedTurnKeys(transcript);
   const eligibleTurns = turns.filter((turn) => {
     const key = submissionKey(config, sessionId, turn.turnId);
-    return key !== undefined && submitted.has(key);
+    const since = key && submitted.get(key);
+    return typeof since === "number" && turn.startTime >= since;
   });
   if (eligibleTurns.length === 0) {
     debugLog("no turns submitted after tracing was enabled; skipping");
@@ -225,7 +250,11 @@ async function emitSession(
         maxBytes: config.maxRequestBytes, stillHeld: lock.held,
         onDelivered: async (ids) => {
           await markSpansEmitted(transcript, ids);
-          if (sessionMeta.sessionId) await recordDelivery(config, sessionMeta.sessionId, eligibleTurns, ids);
+          if (sessionMeta.sessionId) {
+            const complete = eligibleTurns.filter(t => t.completed || (turnEnding && t === latest));
+            const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids);
+            if (attempt) onReceipt(attempt);
+          }
         },
       });
     } finally {

@@ -44,25 +44,30 @@ export function submissionKey(
     .digest("hex");
 }
 
-export async function loadSubmittedTurnKeys(rolloutFile: string): Promise<Set<string>> {
+export async function loadSubmittedTurnKeys(rolloutFile: string): Promise<Map<string, number>> {
   try {
     const data = await fs.readFile(`${rolloutFile}${submittedSuffix}`, "utf-8");
-    return new Set(data.split("\n").filter(Boolean));
+    const keys = new Map<string, number>();
+    for (const line of data.split("\n")) {
+      const [key, start] = line.split(":");
+      if (key && start && Number.isSafeInteger(Number(start))) keys.set(key, Number(start));
+    }
+    return keys;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       debugLog("submitted sidecar read failed; assuming empty:", error);
     }
-    return new Set();
+    return new Map();
   }
 }
 
 /** Records a submitted turn key in the sidecar if not already present. */
-export async function recordSubmittedTurnKey(rolloutFile: string, key: string): Promise<void> {
+export async function recordSubmittedTurnKey(rolloutFile: string, key: string, since = 0): Promise<void> {
   if (!key) return;
   const existing = await loadSubmittedTurnKeys(rolloutFile);
   if (existing.has(key)) return;
   try {
-    await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}\n`, "utf-8");
+    await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}\n`, "utf-8");
   } catch (error) {
     debugLog("submitted sidecar write failed:", error);
   }

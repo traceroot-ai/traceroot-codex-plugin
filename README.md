@@ -4,7 +4,9 @@ Trace OpenAI Codex sessions to [traceroot](https://traceroot.ai). Every query be
 
 ## Verify a coding session
 
-When you use the [CLI session setup preview](https://github.com/traceroot-ai/traceroot-cli#connect-a-coding-session), the plugin records the next matching top-level turn under `~/.config/traceroot/session-setup`. The private receipt contains identifiers and timestamps only. Run `traceroot sessions status --attempt <id>` after the reply. The CLI checks the completed root span in the selected project before it shows the link. The CLI pins each newly issued key to the approved host. Changing the host requires a new key. Without the preview, use the manual steps below.
+If you enable tracing during a running turn, the plugin skips that whole turn, including follow-ups that share its ID. Capture begins with the next new turn.
+
+When you use the [CLI session setup preview](https://github.com/traceroot-ai/traceroot-cli#connect-a-coding-session), the plugin records the next matching top-level turn under `~/.config/traceroot/session-setup`. The private receipt contains identifiers and timestamps only. With a saved login, the plugin runs `traceroot plugins status --attempt <id>` once after the first completed turn is exported. The CLI checks that exact chat, project and completed root span before showing the link. If the trace is still pending, the next message in the same chat asks the agent to check once more. You can also run the status command yourself. The CLI pins each newly issued key to the approved host. Changing the host requires a new key. Without the preview, use the manual steps below.
 
 ## Install
 

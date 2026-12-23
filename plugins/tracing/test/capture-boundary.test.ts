@@ -105,6 +105,59 @@ describe("pre-enable capture boundary", () => {
     expect(res3.emitted).toBe(0);
   });
 
+  it("never authorizes the start of an active turn via a follow-up, even across hook restarts", async () => {
+    const dir = await makeTempDir();
+    const transcript = path.join(dir, "rollout.jsonl");
+    const first = { id: "active", user: "PRE_ENABLE", assistant: "private answer" };
+    const lines = rolloutLines([first]).split("\n");
+    const hook = (hook_event_name: string, turn_id: string) => ({
+      transcript_path: transcript, session_id: "sess-b", hook_event_name, turn_id, prompt: "POST_ENABLE",
+    });
+    const mem = new InMemorySpanExporter();
+    const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };
+    // The first two rows and user message predate enabling tracing. Codex
+    // submits another message using the same ID, before task_complete.
+    await fs.writeFile(transcript, lines.slice(0, 3).join("\n"));
+    await dispatch(hook("UserPromptSubmit", "active"), baseConfig, deps);
+    lines.splice(3, 0, lines[2]!.replace("PRE_ENABLE", "POST_ENABLE"));
+    await fs.writeFile(transcript, lines.join("\n"));
+    for (const event of ["PostToolUse", "Stop", "Stop"]) {
+      expect((await dispatch(hook(event, "active"), baseConfig, deps)).emitted).toBe(0);
+    }
+    expect(mem.getFinishedSpans()).toHaveLength(0);
+    await dispatch(hook("UserPromptSubmit", "next"), baseConfig, deps);
+    const next = { id: "next", user: "NEXT_TURN", assistant: "new answer" };
+    await fs.appendFile(transcript, "\n" + rolloutLines([first, next]).split("\n").slice(5).join("\n"));
+    await dispatch(hook("Stop", "next"), baseConfig, deps);
+    const exported = JSON.stringify(mem.getFinishedSpans().map(span => span.attributes));
+    expect(exported).toContain("NEXT_TURN");
+    expect(exported).not.toMatch(/PRE_ENABLE|POST_ENABLE|private answer/);
+  });
+
+  it("keeps a turn that was enabled from its first submit, including a later follow-up", async () => {
+    const dir = await makeTempDir();
+    const transcript = path.join(dir, "normal.jsonl");
+    const hook = { transcript_path: transcript, session_id: "sess-b", turn_id: "normal", hook_event_name: "UserPromptSubmit" };
+    const lines = rolloutLines([{ id: "normal", user: "START_ENABLED", assistant: "reply" }]).split("\n");
+    const mem = new InMemorySpanExporter();
+    const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };
+    const context = ["developer", "user"].map(role => JSON.stringify({
+      timestamp: "2026-12-18T00:00:01.010Z", type: "response_item",
+      payload: { type: "message", role, content: [{ type: "input_text", text: role === "user"
+        ? "<environment_context>dev</environment_context>" : "instructions" }] },
+    }));
+    await fs.writeFile(transcript, [...lines.slice(0, 2), ...context].join("\n"));
+    await dispatch(hook, baseConfig, deps);
+    await fs.writeFile(transcript, lines.slice(0, 3).join("\n"));
+    await dispatch(hook, baseConfig, deps);
+    lines.splice(3, 0, lines[2]!.replace("START_ENABLED", "FOLLOW_UP"));
+    await fs.writeFile(transcript, lines.join("\n"));
+    await dispatch({ ...hook, hook_event_name: "Stop" }, baseConfig, deps);
+    const exported = JSON.stringify(mem.getFinishedSpans().map(span => span.attributes));
+    expect(exported).toContain("START_ENABLED");
+    expect(exported).toContain("FOLLOW_UP");
+  });
+
   it("ignores UserPromptSubmit when turn_id is missing", async () => {
     const dir = await makeTempDir();
     const transcript = path.join(dir, "rollout.jsonl");

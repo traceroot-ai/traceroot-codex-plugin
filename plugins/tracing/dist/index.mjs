@@ -1,17 +1,17 @@
 import { createRequire } from "node:module";
 import * as fs from "node:fs/promises";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import * as os$1 from "node:os";
 import { homedir } from "node:os";
 import * as path from "node:path";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { execFile, spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import * as zlib from "zlib";
 import { Readable } from "stream";
-import { promisify } from "node:util";
 
 //#region rolldown:runtime
 var __create = Object.create;
@@ -114,21 +114,91 @@ async function active(config) {
 		a.project
 	].join("\0")).digest("hex") === a.binding) return a;
 }
-async function bindTurn(config, hook) {
-	if (!hook.session_id || !hook.turn_id || hook.agent_id) return;
+async function currentSetup(config) {
+	return active(config).catch(() => void 0);
+}
+async function bindTurn(a, hook) {
+	if (!hook.session_id || !hook.turn_id || hook.agent_id || a.session && hook.session_id !== a.session) return;
+	const prefix = join(directory(), a.attempt);
 	try {
-		const a = await active(config);
-		if (!a || (a.session ? hook.session_id !== a.session : hook.prompt?.trim() !== "traceroot-verify-" + a.attempt)) return;
+		const bound = JSON.parse(await readFile(prefix + ".turn", "utf8"));
+		if (bound.session !== hook.session_id || bound.turn === hook.turn_id || bound.submittedAt < a.armedAt) return;
+		const receipt = JSON.parse(await readFile(prefix + ".receipt", "utf8"));
+		if (receipt.attempt !== a.attempt || receipt.client !== a.client || receipt.session !== bound.session || receipt.turn !== bound.turn) return;
+		await rename(prefix + ".retry", prefix + ".claimed");
+		return { hookSpecificOutput: {
+			hookEventName: "UserPromptSubmit",
+			additionalContext: `For this turn only, run traceroot plugins status --attempt ${a.attempt} --json once. Share trace_url only if status is verified. If pending or unavailable, give the user the command for a manual check. Do not poll.`
+		} };
+	} catch {}
+	if (!a.session && hook.prompt?.trim() !== "traceroot-verify-" + a.attempt) return;
+	try {
 		const turn = {
 			session: hook.session_id,
 			turn: hook.turn_id,
 			submittedAt: Date.now()
 		};
-		await writeFile(join(directory(), a.attempt + ".turn"), JSON.stringify(turn), {
+		await writeFile(prefix + ".turn", JSON.stringify(turn), {
 			mode: 384,
 			flag: "wx"
 		});
 	} catch {}
+}
+async function checkDelivery(a, config) {
+	const manual = { systemMessage: `Check this trace with ${`traceroot plugins status --attempt ${a.attempt}`}` };
+	const v = a.verifier;
+	if (!v || !config.apiKey) return manual;
+	try {
+		const { node, bin, credentials } = v;
+		if (createHmac("sha256", config.apiKey).update([
+			"verify-v2",
+			a.binding,
+			a.session ?? "",
+			a.armedAt,
+			a.expiresAt,
+			node,
+			bin,
+			credentials
+		].join("\0")).digest("hex") !== v.signature || ![
+			node,
+			bin,
+			credentials
+		].every(isAbsolute) || Date.now() >= a.expiresAt) return;
+		const { stdout } = await promisify(execFile)(node, [
+			bin,
+			"plugins",
+			"status",
+			"--attempt",
+			a.attempt,
+			"--json",
+			"--timeout",
+			"1800"
+		], {
+			cwd: homedir(),
+			timeout: 5e3,
+			maxBuffer: 16384,
+			windowsHide: true,
+			env: {
+				HOME: homedir(),
+				USERPROFILE: homedir(),
+				TRACEROOT_CREDENTIALS_PATH: credentials,
+				TRACEROOT_SESSION_SETUP_METRICS: process.env.TRACEROOT_SESSION_SETUP_METRICS
+			}
+		});
+		const result = JSON.parse(stdout);
+		if (result.attempt !== a.attempt || Date.now() >= a.expiresAt) return;
+		if (result.status === "verified" && result.trace_url) return { systemMessage: `traceroot verified this chat.\n${result.trace_url}` };
+		if (result.status === "waiting_for_turn") {
+			await writeFile(join(directory(), a.attempt + ".retry"), "", {
+				mode: 384,
+				flag: "wx"
+			});
+			return;
+		}
+		if (result.status === "retry" || result.status === "needs_login") return manual;
+	} catch {
+		return manual;
+	}
 }
 async function recordDelivery(config, session, turns, delivered) {
 	try {
@@ -147,12 +217,14 @@ async function recordDelivery(config, session, turns, delivered) {
 			turn: turn.turnId,
 			trace: makeTraceId(session, turn.turnId),
 			root,
+			startedAt: turn.startTime,
 			sentAt: Date.now()
 		};
 		await writeFile(join(directory(), a.attempt + ".receipt"), JSON.stringify(receipt), {
 			mode: 384,
 			flag: "wx"
 		});
+		return a;
 	} catch {}
 }
 
@@ -30660,18 +30732,23 @@ function submissionKey(config, sessionId, turnId) {
 async function loadSubmittedTurnKeys(rolloutFile) {
 	try {
 		const data = await fs.readFile(`${rolloutFile}${submittedSuffix}`, "utf-8");
-		return new Set(data.split("\n").filter(Boolean));
+		const keys = /* @__PURE__ */ new Map();
+		for (const line of data.split("\n")) {
+			const [key, start] = line.split(":");
+			if (key && start && Number.isSafeInteger(Number(start))) keys.set(key, Number(start));
+		}
+		return keys;
 	} catch (error) {
 		if (error.code !== "ENOENT") debugLog("submitted sidecar read failed; assuming empty:", error);
-		return /* @__PURE__ */ new Set();
+		return /* @__PURE__ */ new Map();
 	}
 }
 /** Records a submitted turn key in the sidecar if not already present. */
-async function recordSubmittedTurnKey(rolloutFile, key) {
+async function recordSubmittedTurnKey(rolloutFile, key, since = 0) {
 	if (!key) return;
 	if ((await loadSubmittedTurnKeys(rolloutFile)).has(key)) return;
 	try {
-		await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}\n`, "utf-8");
+		await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}\n`, "utf-8");
 	} catch (error) {
 		debugLog("submitted sidecar write failed:", error);
 	}
@@ -31257,6 +31334,17 @@ async function emitTurnTree(sessionMeta, turn, ctx, opts, visited, depth, tracin
 	}
 	return n;
 }
+async function freshTurn(file, hook, since) {
+	try {
+		const { sessionMeta, turns } = parseRollout(await readRollout(file));
+		if (sessionMeta.sessionId && sessionMeta.sessionId !== hook.session_id) return false;
+		const turn = turns.find((t) => t.turnId === hook.turn_id);
+		if (!turn) return true;
+		return turn.startTime >= since && !turn.userInput && !turn.aborted && !turn.completed && !turn.steps.some((s) => s.userImages?.length || s.text || s.reasoning || s.usage || s.toolCalls.length);
+	} catch (error) {
+		return error.code === "ENOENT";
+	}
+}
 async function dispatch(hook, config, deps) {
 	const transcript = hook.transcript_path;
 	if (!transcript) {
@@ -31265,17 +31353,33 @@ async function dispatch(hook, config, deps) {
 	}
 	if (hook.hook_event_name === "UserPromptSubmit") {
 		const key = submissionKey(config, hook.session_id, hook.turn_id);
-		if (key && !hook.agent_id) {
-			await recordSubmittedTurnKey(transcript, key);
-			await bindTurn(config, hook);
-		}
-		return { emitted: 0 };
+		if (!key || hook.agent_id) return { emitted: 0 };
+		const setup = await currentSetup(config);
+		const since = setup?.armedAt ?? 0;
+		if (!await freshTurn(transcript, hook, since)) return { emitted: 0 };
+		await recordSubmittedTurnKey(transcript, key, since);
+		const output = setup && await bindTurn(setup, hook);
+		return output ? {
+			emitted: 0,
+			output
+		} : { emitted: 0 };
 	}
-	return await withSessionLock(transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps), {
+	let delivered;
+	const result = await withSessionLock(transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, (a) => {
+		delivered = a;
+	}), {
 		timings: deps?.lockTimings,
 		endsTurn: hook.hook_event_name === "Stop",
 		startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook)
-	}) ?? { emitted: 0 };
+	});
+	if (delivered) {
+		const output = await checkDelivery(delivered, config);
+		if (output && !hook.agent_id && hook.hook_event_name !== "SubagentStop") return {
+			emitted: result?.emitted ?? 0,
+			output
+		};
+	}
+	return result ?? { emitted: 0 };
 }
 /** Serves, as a drainer, the runs the session's hooks left behind (see drainSession). */
 async function drain(hook, config, deps) {
@@ -31285,12 +31389,16 @@ async function drain(hook, config, deps) {
 		transcript_path: transcript,
 		cwd: hook.cwd
 	};
-	await drainSession(transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps), {
+	let delivered;
+	await drainSession(transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, (a) => {
+		delivered = a;
+	}), {
 		timings: deps?.drainTimings,
 		startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session)
 	});
+	if (delivered) await checkDelivery(delivered, config);
 }
-async function emitSession(hook, transcript, config, lock, handOff, deps) {
+async function emitSession(hook, transcript, config, lock, handOff, deps, onReceipt) {
 	const getGit = deps?.getGit ?? getGitContext;
 	const findSubagentFn = deps?.findSubagent ?? locateSubagentRollout;
 	const { sessionMeta, turns } = parseRollout(await readRollout(transcript));
@@ -31314,7 +31422,8 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 	const submitted = await loadSubmittedTurnKeys(transcript);
 	const eligibleTurns = turns.filter((turn) => {
 		const key = submissionKey(config, sessionId, turn.turnId);
-		return key !== void 0 && submitted.has(key);
+		const since = key && submitted.get(key);
+		return typeof since === "number" && turn.startTime >= since;
 	});
 	if (eligibleTurns.length === 0) {
 		debugLog("no turns submitted after tracing was enabled; skipping");
@@ -31339,7 +31448,11 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 				stillHeld: lock.held,
 				onDelivered: async (ids) => {
 					await markSpansEmitted(transcript, ids);
-					if (sessionMeta.sessionId) await recordDelivery(config, sessionMeta.sessionId, eligibleTurns, ids);
+					if (sessionMeta.sessionId) {
+						const complete = eligibleTurns.filter((t) => t.completed || turnEnding && t === latest);
+						const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids);
+						if (attempt) onReceipt(attempt);
+					}
 				}
 			});
 		} finally {
@@ -31370,7 +31483,8 @@ async function runHook() {
 		return;
 	}
 	try {
-		await dispatch(hook, config);
+		const { output } = await dispatch(hook, config);
+		if (output) process.stdout.write(JSON.stringify(output) + "\n");
 	} catch (error) {
 		debugLog("dispatch failed:", error);
 		if (config.failOnError) {
