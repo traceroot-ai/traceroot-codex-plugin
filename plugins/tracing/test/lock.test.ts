@@ -13,7 +13,7 @@ import { makeSpanId } from "../src/ids.js";
 import { drainSession, type HandOff, type LockTimings, withSessionLock } from "../src/lock.js";
 import { loadEmittedSpanIds } from "../src/sidecar.js";
 import type { HookInput } from "../src/types.js";
-import { deferred, failed, ids, OK, rolloutPath, ScriptedExporter } from "./helpers.js";
+import { deferred, failed, ids, markAllTurnsSubmitted, OK, rolloutPath, ScriptedExporter } from "./helpers.js";
 import { drainerOf, exists, leaveLock, lockOf, ownersOf, pendingOf } from "./lock-helpers.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -688,6 +688,7 @@ describe("dispatch under the session lock", () => {
   async function transcriptCopy(fixture = "rollout-basic.jsonl"): Promise<string> {
     const transcript = await rolloutPath();
     await fs.copyFile(path.join(here, "fixtures", fixture), transcript);
+    await markAllTurnsSubmitted(transcript, config);;
     return transcript;
   }
 
@@ -848,6 +849,7 @@ describe("dispatch under the session lock", () => {
     const reference = new ScriptedExporter();
     const referenceRollout = path.join(path.dirname(transcript), "reference.jsonl");
     await fs.copyFile(path.join(here, "fixtures", "rollout-inprogress.jsonl"), referenceRollout);
+    await markAllTurnsSubmitted(referenceRollout, config);
     await dispatch({ transcript_path: referenceRollout, hook_event_name: "Stop" }, config,
       { exporter: () => reference, getGit: async () => ({}), lockTimings: T });
     expect(drainers).toHaveLength(1);

@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { dispatch } from "../src/emit.js";
 import { makeSpanId } from "../src/ids.js";
 import { loadEmittedSpanIds } from "../src/sidecar.js";
-import { copyFixture, failed, ids, OK, ScriptedExporter, testConfig, writeRollout } from "./helpers.js";
+import { copyFixture, failed, ids, markAllTurnsSubmitted, OK, ScriptedExporter, testConfig, writeRollout } from "./helpers.js";
 
 const config = testConfig();
 
@@ -30,6 +30,7 @@ const sidecar = async (transcript: string) => [...(await loadEmittedSpanIds(tran
 describe("dispatch marks spans as sent only after their export succeeded", () => {
   it("marks every span once the export succeeds; the next hook re-sends only the root", async () => {
     const transcript = await copyFixture();
+    await markAllTurnsSubmitted(transcript, config);
     const exporter = new ScriptedExporter();
 
     expect((await dispatch({ transcript_path: transcript }, config, deps(exporter))).emitted).toBe(3);
@@ -47,6 +48,7 @@ describe("dispatch marks spans as sent only after their export succeeded", () =>
     ["a thrown error", () => "throw"],
   ])("marks nothing after %s, and re-sends every span on the next hook", async (_label, outcome) => {
     const transcript = await copyFixture();
+    await markAllTurnsSubmitted(transcript, config);
 
     // The failure still surfaces from dispatch, so fail_on_error keeps working.
     await expect(dispatch({ transcript_path: transcript }, config, deps(new ScriptedExporter(outcome)))).rejects.toBeDefined();
@@ -66,7 +68,9 @@ describe("dispatch marks spans as sent only after their export succeeded", () =>
         export: (_spans, resultCallback) => { order.push("export"); setTimeout(() => resultCallback(outcome), 1); },
         shutdown: async () => { order.push("shutdown"); },
       };
-      await dispatch({ transcript_path: await copyFixture() }, config, deps(inner)).catch(() => {});
+      const transcript = await copyFixture();
+      await markAllTurnsSubmitted(transcript, config);
+      await dispatch({ transcript_path: transcript}, config, deps(inner)).catch(() => {});
       expect(order).toEqual(["export", "shutdown"]);
     },
   );
@@ -93,8 +97,10 @@ describe("dispatch records spans as each request is accepted", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
     try {
+      const reqConfig = { ...config, hostUrl: `http://127.0.0.1:${port}`, maxRequestBytes: 1 };
+      await markAllTurnsSubmitted(transcript, reqConfig);
       // One span per request, sent through the tracing a hook builds by default.
-      const hook = dispatch({ transcript_path: transcript }, { ...config, hostUrl: `http://127.0.0.1:${port}`, maxRequestBytes: 1 },
+      const hook = dispatch({ transcript_path: transcript }, reqConfig,
         { getGit: async () => ({}) });
       await arrived;
       // A hook killed now, at Codex's deadline, has recorded the request that was accepted.
@@ -121,6 +127,7 @@ describe("dispatch with more spans than one request carries", () => {
     const lines: unknown[] = [
       { timestamp: "2026-06-30T00:00:00.000Z", type: "session_meta", payload: { id: "sess-batches" } },
       { timestamp: "2026-06-30T00:00:01.000Z", type: "event_msg", payload: { type: "task_started", turn_id: "big" } },
+      { timestamp: "2026-06-30T00:00:01.100Z", type: "event_msg", payload: { type: "user_message", message: "batch" } },
     ];
     for (let i = 0; i < TOOL_CALLS; i++) {
       const call = { type: "function_call", name: "exec_command", call_id: `c${i}`, arguments: "{}" };
@@ -139,6 +146,7 @@ describe("dispatch with more spans than one request carries", () => {
 
   it("a failed first request is left unmarked and re-sent, and dispatch fails", async () => {
     const transcript = await writeBigRollout();
+    await markAllTurnsSubmitted(transcript, config);
     let call = 0;
     const exporter = new ScriptedExporter(() => (++call === 1 ? failed("Service Unavailable", 503) : OK));
 
@@ -154,6 +162,7 @@ describe("dispatch with more spans than one request carries", () => {
 
   it("a failed final request does not cause the accepted first request to be re-sent", async () => {
     const transcript = await writeBigRollout();
+    await markAllTurnsSubmitted(transcript, config);
     let call = 0;
     let markedBeforeFinal: string[] = [];
     const exporter = new ScriptedExporter(() => {

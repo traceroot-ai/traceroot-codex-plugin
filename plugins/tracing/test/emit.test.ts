@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dispatch } from "../src/emit.js";
-import { copyFixture, memExporter, testConfig } from "./helpers.js";
+import { copyFixture, markAllTurnsSubmitted, memExporter, testConfig } from "./helpers.js";
 
 const config = testConfig();
 
@@ -14,6 +14,7 @@ afterEach(async () => { if (dir) await fs.rm(dir, { recursive: true, force: true
 describe("dispatch", () => {
   it("emits AGENT+LLM+TOOL once, and is idempotent on a second run", async () => {
     const transcript = await copyFixture();
+    await markAllTurnsSubmitted(transcript, config);
     const mem = new InMemorySpanExporter();
     const deps = {
       exporter: () => memExporter(mem),
@@ -32,6 +33,7 @@ describe("dispatch", () => {
 
   it("live: completed LLM/TOOL stream mid-turn with NO root (trace stays live); Stop emits the root", async () => {
     const transcript = await copyFixture("rollout-inprogress.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
 
     const mem = new InMemorySpanExporter();
     // memExporter never shuts the InMemory exporter down, so it keeps spans
@@ -70,6 +72,7 @@ describe("dispatch", () => {
       '{"timestamp":"2026-06-30T00:00:06.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"ct1"}}',
     ].join("\n");
     await fs.writeFile(transcript, lines);
+    await markAllTurnsSubmitted(transcript, config);
     const mem = new InMemorySpanExporter();
     const deps = {
       exporter: () => memExporter(mem),

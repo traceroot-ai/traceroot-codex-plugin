@@ -12,7 +12,7 @@ import { attributesBytes } from "../src/size.js";
 import { type EmitCtx, type EmittableSpan, planTurnSpans } from "../src/spans.js";
 import type { SessionMeta, Turn } from "../src/types.js";
 import { GOLDEN_CONTEXTS, readGolden } from "./golden.js";
-import { copyFixture, memExporter, planFixture, testConfig, withCurrentSdkVersion } from "./helpers.js";
+import { copyFixture, markAllTurnsSubmitted, memExporter, planFixture, testConfig, withCurrentSdkVersion } from "./helpers.js";
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 const MiB = 1024 * 1024;
@@ -197,6 +197,7 @@ describe("image capture on: an image sent while the turn is running", () => {
     const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };
 
     fs.writeFileSync(transcript, `${throughFirstCall.join("\n")}\n`);
+    await markAllTurnsSubmitted(transcript, config);
     await dispatch({ transcript_path: transcript, hook_event_name: "PostToolUse" }, config, deps);
     fs.appendFileSync(transcript, `${steeringAndRest.join("\n")}\n`);
     await dispatch({ transcript_path: transcript, hook_event_name: "Stop" }, config, deps);
@@ -293,6 +294,7 @@ describe("capture_images setting", () => {
     const png = await fixtureImage("rollout-tool-image.jsonl", "png");
     const config = testConfig({ maxChars: 64, captureImages: true });
     const mem = new InMemorySpanExporter();
+    await markAllTurnsSubmitted(transcript, config);
     await dispatch({ transcript_path: transcript }, config, { exporter: () => memExporter(mem), getGit: async () => ({}) });
     const tool = mem.getFinishedSpans().find((s) => s.attributes["traceroot.span.type"] === "TOOL")!;
     expect(String(tool.attributes[OUTPUT])).toContain(png);

@@ -26,7 +26,8 @@ export async function runHook(): Promise<void> {
   }
 
   try {
-    await dispatch(hook, config);
+    const { output } = await dispatch(hook, config);
+    if (output) process.stdout.write(JSON.stringify(output) + "\n");
   } catch (error) {
     debugLog("dispatch failed:", error);
     // Honor the RESOLVED config (env OR JSON), not just env vars — set the exit

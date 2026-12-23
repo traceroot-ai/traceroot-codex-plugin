@@ -1,5 +1,7 @@
 // ---- Hook payload (stdin) ----
 export type HookInput = {
+  agent_id?: string;
+  prompt?: string;
   session_id?: string;
   turn_id?: string | null;
   transcript_path?: string;
@@ -121,6 +123,8 @@ export type Turn = {
   startTime: number;
   endTime: number;
   model?: string;
+  /** The unjoined first input identifies a submit even if the rollout was delayed. */
+  firstInput?: { text: string; at: number };
   userInput?: string;
   finalOutput?: string;
   steps: ModelStep[];

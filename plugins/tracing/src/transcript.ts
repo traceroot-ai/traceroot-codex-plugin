@@ -120,7 +120,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
   let turn: Turn | undefined;
   let step: ModelStep | undefined;
   const toolsByCallId = new Map<string, ToolCall>();
-  const userInputFallback = new Map<Turn, string>();
+  const userInputFallback = new Map<Turn, { text: string; at: number }>();
   const authoritativeUserInputs = new Map<Turn, Set<string>>();
   // call_ids of spawn_agent tool calls, so we can read the child thread id from
   // the matching function_call_output ({"agent_id": "..."}).
@@ -134,7 +134,8 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
     return step;
   };
 
-  const appendAuthoritativeUserInput = (t: Turn, text: string): void => {
+  const appendAuthoritativeUserInput = (t: Turn, text: string, at: number): void => {
+    t.firstInput ??= { text, at };
     let inputs = authoritativeUserInputs.get(t);
     if (!inputs) {
       inputs = new Set<string>();
@@ -183,7 +184,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
           break;
         case "user_message":
           if (turn && typeof p.message === "string" && !isInjectedUserMessage(p.message)) {
-            appendAuthoritativeUserInput(turn, p.message);
+            appendAuthoritativeUserInput(turn, p.message, at);
           }
           break;
         case "item_completed":
@@ -191,7 +192,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
             // Current Codex versions emit the bare prompt in this structured
             // event. It is authoritative; response_item/user is only fallback.
             const text = messageText(p.item.content);
-            if (text) appendAuthoritativeUserInput(turn, text);
+            if (text) appendAuthoritativeUserInput(turn, text, at);
           }
           // Codex 0.166+, paginated history: the spawn's call_id is the item's id.
           if (turn && p.item?.type === "SubAgentActivity" && p.item.kind === "started") {
@@ -276,7 +277,7 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
           // the first plausible prompt as fallback, but never let it shadow the
           // clean user_message or item_completed/UserMessage representation.
           if (text && !isInjectedFallbackText(text) && !userInputFallback.has(turn)) {
-            userInputFallback.set(turn, text);
+            userInputFallback.set(turn, { text, at });
           }
           // Images attached to a user message are read from here, whichever event
           // carried its text, and belong to the model call that follows it: the
@@ -319,7 +320,10 @@ export function parseRollout(lines: RolloutLine[]): { sessionMeta: SessionMeta; 
 
   // Resolve fallbacks after parsing so authoritative events win regardless of
   // file order while incomplete turns remain usable by a live Stop hook.
-  for (const t of turns) t.userInput ??= userInputFallback.get(t);
+  for (const t of turns) {
+    t.firstInput ??= userInputFallback.get(t);
+    t.userInput ??= t.firstInput?.text;
+  }
 
   return { sessionMeta, turns };
 }

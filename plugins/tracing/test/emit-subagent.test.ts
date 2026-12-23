@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { makeSpanId, makeTraceId } from "../src/ids.js";
 import { dispatch } from "../src/emit.js";
-import { copyFixture, memExporter, testConfig, writeRollout } from "./helpers.js";
+import { copyFixture, markAllTurnsSubmitted, memExporter, testConfig, writeRollout } from "./helpers.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturesDir = path.join(here, "fixtures");
@@ -40,6 +40,7 @@ const ri = (t: string, payload: object) => ({ timestamp: `2026-11-01T00:00:${t}Z
 const parentMeta = { timestamp: "2026-11-01T00:00:00Z", type: "session_meta", payload: { id: "p166", thread_source: "user" } };
 const parentTurnLines = (t: string) => [
   ev(t, { type: "task_started", turn_id: "p-turn" }),
+  ev(t, { type: "user_message", message: "start a child" }),
   ri(t, { type: "function_call", name: "exec_command", call_id: "p-exec", arguments: "{}" }),
   ri(t, { type: "function_call_output", call_id: "p-exec", output: "start" }),
   ri(t, { type: "function_call", name: "spawn_agent", call_id: "spawn-166", arguments: "{\"task_name\":\"echo_one\"}" }),
@@ -78,6 +79,7 @@ const child166 = [
 describe("dispatch with subagent", () => {
   it("1. emits spans from both parent and child, all sharing one traceId", async () => {
     const transcript = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const childPath  = path.join(fixturesDir, "rollout-child-thread-1.jsonl");
     const mem = new InMemorySpanExporter();
 
@@ -98,6 +100,7 @@ describe("dispatch with subagent", () => {
 
   it("2. child root AGENT span is nested under the parent spawn TOOL span", async () => {
     const transcript = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const childPath  = path.join(fixturesDir, "rollout-child-thread-1.jsonl");
     const mem = new InMemorySpanExporter();
 
@@ -115,6 +118,7 @@ describe("dispatch with subagent", () => {
 
   it("3. child tool span (exec_command) exists in the same trace", async () => {
     const transcript = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const childPath  = path.join(fixturesDir, "rollout-child-thread-1.jsonl");
     const mem = new InMemorySpanExporter();
 
@@ -132,6 +136,7 @@ describe("dispatch with subagent", () => {
 
   it("4. idempotency: second dispatch re-emits only the trace root", async () => {
     const transcript = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const childPath  = path.join(fixturesDir, "rollout-child-thread-1.jsonl");
     const mem = new InMemorySpanExporter();
     const deps = {
@@ -152,6 +157,7 @@ describe("dispatch with subagent", () => {
     // rollout-with-subagent spawns "child-thread-1"
     // rollout-child-spawner (used for child-thread-1) itself spawns "child-thread-1" back → cycle
     const transcript  = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const spawnerPath = path.join(fixturesDir, "rollout-child-spawner.jsonl");
     const mem = new InMemorySpanExporter();
 
@@ -178,6 +184,7 @@ describe("dispatch with subagent", () => {
 
   it("6. fail-soft: a throwing findSubagent does not propagate; parent spans still emit", async () => {
     const transcript = await copyFixture("rollout-with-subagent.jsonl");
+    await markAllTurnsSubmitted(transcript, config);
     const mem = new InMemorySpanExporter();
 
     // Resolver throws — dispatch must NOT propagate; parent spans must still flush.
@@ -199,7 +206,9 @@ describe("dispatch with subagent", () => {
 
   it.each(["legacy", "paginated"] as const)("7. Codex 0.166 (%s): SubAgentActivity nests the child under spawn_agent, without its copied parent turn", async (shape) => {
     const transcript = await writeRollout(parent166(started166[shape]));
+    await markAllTurnsSubmitted(transcript, config);
     const childPath = await writeRollout(child166);
+    await markAllTurnsSubmitted(childPath, config);
     const mem = new InMemorySpanExporter();
 
     await dispatch({ transcript_path: transcript }, config, {
@@ -221,6 +230,7 @@ describe("dispatch with subagent", () => {
 
   it("8. a child rollout holding a copy of the parent's session_meta emits nothing standalone", async () => {
     const childPath = await writeRollout(child166);
+    await markAllTurnsSubmitted(childPath, config);
     const mem = new InMemorySpanExporter();
 
     const r = await dispatch({ transcript_path: childPath, hook_event_name: "PostToolUse" }, config, {
