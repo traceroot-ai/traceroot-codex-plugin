@@ -78,6 +78,23 @@ describe("getConfig", () => {
   });
 });
 
+describe("max_chars", () => {
+  it("falls back to the default for a negative value", async () => {
+    process.env.TRACEROOT_CODEX_MAX_CHARS = "-1";
+    expect((await getConfig()).maxChars).toBe(20000);
+  });
+
+  it("keeps zero", async () => {
+    process.env.TRACEROOT_CODEX_MAX_CHARS = "0";
+    expect((await getConfig()).maxChars).toBe(0);
+  });
+
+  it("reads TRACEROOT_CODEX_MAX_CHARS", async () => {
+    process.env.TRACEROOT_CODEX_MAX_CHARS = "500";
+    expect((await getConfig()).maxChars).toBe(500);
+  });
+});
+
 describe("max_request_bytes", () => {
   const MiB = 1024 * 1024;
 
