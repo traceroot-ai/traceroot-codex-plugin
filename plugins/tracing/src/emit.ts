@@ -7,6 +7,7 @@ import { getGitContext } from "./git.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { drainSession, type HandOff, type LockTimings, type SessionLock, withSessionLock } from "./lock.js";
 import { loadEmittedSpanIds, loadSubmittedTurnKeys, markSpansEmitted, recordSubmittedTurnKey, submissionKey } from "./sidecar.js";
+import { bindTurn, recordDelivery } from "./setup.js";
 import { emitSpan, planTurnSpans, type EmitCtx, type PlanOpts } from "./spans.js";
 import { locateSubagentRollout } from "./subagents.js";
 import { parseRollout, readRollout } from "./transcript.js";
@@ -116,6 +117,16 @@ export async function dispatch(
 ): Promise<{ emitted: number }> {
   const transcript = hook.transcript_path;
   if (!transcript) { debugLog("no transcript_path; skipping"); return { emitted: 0 }; }
+  // A submit cannot be handed off to a drainer: it only retains the rollout
+  // path, not the submitting turn ID. Record before any export lock contention.
+  if (hook.hook_event_name === "UserPromptSubmit") {
+    const key = submissionKey(config, hook.session_id, hook.turn_id);
+    if (key && !hook.agent_id) {
+      await recordSubmittedTurnKey(transcript, key);
+      await bindTurn(config, hook);
+    }
+    return { emitted: 0 };
+  }
   // Reading the rollout, exporting and recording what was sent run under the
   // session's lock, so concurrent hooks of one session deliver in the order they read.
   const result = await withSessionLock(
@@ -151,15 +162,6 @@ async function emitSession(
 
   const { sessionMeta, turns } = parseRollout(await readRollout(transcript));
   const sessionId = sessionMeta.sessionId || hook.session_id;
-  if (hook.hook_event_name === "UserPromptSubmit") {
-    const key = submissionKey(config, sessionId, hook.turn_id);
-    if (key) {
-      await recordSubmittedTurnKey(transcript, key);
-    } else {
-      debugLog("UserPromptSubmit missing session_id, turn_id, or apiKey; turn will be skipped");
-    }
-    return { emitted: 0 };
-  }
   // The Stop hook, this hook or one that handed its run to it, is the "turn is
   // ending" signal — only then is the root span emitted (see planTurnSpans),
   // unless a newer turn has started since it arrived: that turn is still running.
@@ -221,7 +223,10 @@ async function emitSession(
       // at Codex's deadline keeps what it delivered and the next hook sends only the rest.
       await sendInRequests(exporter, tracing.spans, {
         maxBytes: config.maxRequestBytes, stillHeld: lock.held,
-        onDelivered: (ids) => markSpansEmitted(transcript, ids),
+        onDelivered: async (ids) => {
+          await markSpansEmitted(transcript, ids);
+          if (sessionMeta.sessionId) await recordDelivery(config, sessionMeta.sessionId, eligibleTurns, ids);
+        },
       });
     } finally {
       await exporter.shutdown();

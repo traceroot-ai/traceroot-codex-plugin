@@ -1,12 +1,16 @@
 import { createRequire } from "node:module";
 import * as fs from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import * as os$1 from "node:os";
+import { homedir } from "node:os";
 import * as path from "node:path";
+import { join } from "node:path";
+import * as crypto from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as zlib from "zlib";
 import { Readable } from "stream";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
 //#region rolldown:runtime
@@ -53,6 +57,106 @@ var __toCommonJS = (mod) => __hasOwnProp.call(mod, "module.exports") ? mod["modu
 var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
 //#endregion
+//#region src/ids.ts
+function hashHex(input, bytes) {
+	return createHash("sha256").update(input).digest("hex").slice(0, bytes * 2);
+}
+/** 16-byte (32 hex) trace id, deterministic per (session, turn). */
+function makeTraceId(sessionId, turnId) {
+	const id = hashHex(`traceroot:codex:trace:${sessionId}:${turnId}`, 16);
+	return id === "0".repeat(32) ? "0".repeat(31) + "1" : id;
+}
+/** 8-byte (16 hex) span id, deterministic per seed. */
+function makeSpanId(seed) {
+	const id = hashHex(`traceroot:codex:span:${seed}`, 8);
+	return id === "0".repeat(16) ? "0".repeat(15) + "1" : id;
+}
+/**
+* OTEL IdGenerator that returns a primed id for the very next call, then
+* falls back to random. We prime it immediately before tracer.startSpan() so
+* the new span gets our deterministic id (startSpan consumes the generator
+* synchronously). Root spans consume both trace+span id; child spans inherit
+* the trace id from the parent context and consume only the span id.
+*/
+var PrimedIdGenerator = class {
+	nextTraceId;
+	nextSpanId;
+	generateTraceId() {
+		const v = this.nextTraceId ?? randomBytes(16).toString("hex");
+		this.nextTraceId = void 0;
+		return v;
+	}
+	generateSpanId() {
+		const v = this.nextSpanId ?? randomBytes(8).toString("hex");
+		this.nextSpanId = void 0;
+		return v;
+	}
+};
+
+//#endregion
+//#region src/setup.ts
+const directory = () => join(homedir(), ".config", "traceroot", "session-setup");
+async function allowsDestination(key, host) {
+	const tag = createHmac("sha256", key).update("traceroot:session:destination").digest("hex");
+	try {
+		return await readFile(join(directory(), tag + ".host"), "utf8") === host;
+	} catch (e) {
+		return e.code === "ENOENT";
+	}
+}
+async function active(config) {
+	const a = JSON.parse(await readFile(join(directory(), "codex.json"), "utf8"));
+	if (a.client !== "codex" || a.phase !== "waiting_for_turn" || !config.apiKey || !/^[a-f0-9]{32}$/.test(a.attempt) || a.host !== config.hostUrl || !(a.armedAt <= Date.now() && Date.now() < a.expiresAt)) return;
+	if (createHmac("sha256", config.apiKey).update([
+		a.client,
+		a.attempt,
+		a.host,
+		a.project
+	].join("\0")).digest("hex") === a.binding) return a;
+}
+async function bindTurn(config, hook) {
+	if (!hook.session_id || !hook.turn_id || hook.agent_id) return;
+	try {
+		const a = await active(config);
+		if (!a || (a.session ? hook.session_id !== a.session : hook.prompt?.trim() !== "traceroot-verify-" + a.attempt)) return;
+		const turn = {
+			session: hook.session_id,
+			turn: hook.turn_id,
+			submittedAt: Date.now()
+		};
+		await writeFile(join(directory(), a.attempt + ".turn"), JSON.stringify(turn), {
+			mode: 384,
+			flag: "wx"
+		});
+	} catch {}
+}
+async function recordDelivery(config, session, turns, delivered) {
+	try {
+		const a = await active(config);
+		if (!a || a.session && a.session !== session) return;
+		const bound = JSON.parse(await readFile(join(directory(), a.attempt + ".turn"), "utf8"));
+		if (session !== bound.session || bound.submittedAt < a.armedAt) return;
+		const turn = turns.find((t) => t.turnId === bound.turn);
+		if (!turn?.turnId || turn.aborted || !turn.userInput || turn.startTime < a.armedAt) return;
+		const root = makeSpanId(turn.turnId + ":root");
+		if (!delivered.includes(root)) return;
+		const receipt = {
+			attempt: a.attempt,
+			client: a.client,
+			session,
+			turn: turn.turnId,
+			trace: makeTraceId(session, turn.turnId),
+			root,
+			sentAt: Date.now()
+		};
+		await writeFile(join(directory(), a.attempt + ".receipt"), JSON.stringify(receipt), {
+			mode: 384,
+			flag: "wx"
+		});
+	} catch {}
+}
+
+//#endregion
 //#region src/config.ts
 const DEFAULT_MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 async function readJson(file) {
@@ -91,7 +195,7 @@ async function getConfig(cwd = process.cwd()) {
 		captureImages: truthy(envFirst("TRACEROOT_CODEX_CAPTURE_IMAGES") ?? globalJson.capture_images),
 		enabled: false
 	};
-	config.enabled = truthy(enabledFlag) && Boolean(apiKey);
+	config.enabled = truthy(enabledFlag) && !!apiKey && await allowsDestination(apiKey, config.hostUrl);
 	return config;
 }
 
@@ -25422,8 +25526,8 @@ var require_DeltaMetricProcessor = /* @__PURE__ */ __commonJSMin(((exports) => {
 					}
 				}
 				if (this._activeCollectionStorage.has(attributes, hashCode)) {
-					const active = this._activeCollectionStorage.get(attributes, hashCode);
-					delta = this._aggregator.merge(active, delta);
+					const active$1 = this._activeCollectionStorage.get(attributes, hashCode);
+					delta = this._aggregator.merge(active$1, delta);
 				}
 				this._cumulativeMemoStorage.set(attributes, accumulation, hashCode);
 				this._activeCollectionStorage.set(attributes, delta, hashCode);
@@ -30037,46 +30141,9 @@ var require_src = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region src/ids.ts
+//#region src/sdk.ts
 var import_src$2 = require_src();
 var import_src$1 = require_src$3();
-function hashHex(input, bytes) {
-	return createHash("sha256").update(input).digest("hex").slice(0, bytes * 2);
-}
-/** 16-byte (32 hex) trace id, deterministic per (session, turn). */
-function makeTraceId(sessionId, turnId) {
-	const id = hashHex(`traceroot:codex:trace:${sessionId}:${turnId}`, 16);
-	return id === "0".repeat(32) ? "0".repeat(31) + "1" : id;
-}
-/** 8-byte (16 hex) span id, deterministic per seed. */
-function makeSpanId(seed) {
-	const id = hashHex(`traceroot:codex:span:${seed}`, 8);
-	return id === "0".repeat(16) ? "0".repeat(15) + "1" : id;
-}
-/**
-* OTEL IdGenerator that returns a primed id for the very next call, then
-* falls back to random. We prime it immediately before tracer.startSpan() so
-* the new span gets our deterministic id (startSpan consumes the generator
-* synchronously). Root spans consume both trace+span id; child spans inherit
-* the trace id from the parent context and consume only the span id.
-*/
-var PrimedIdGenerator = class {
-	nextTraceId;
-	nextSpanId;
-	generateTraceId() {
-		const v = this.nextTraceId ?? randomBytes(16).toString("hex");
-		this.nextTraceId = void 0;
-		return v;
-	}
-	generateSpanId() {
-		const v = this.nextSpanId ?? randomBytes(8).toString("hex");
-		this.nextSpanId = void 0;
-		return v;
-	}
-};
-
-//#endregion
-//#region src/sdk.ts
 const SDK_NAME = "traceroot-codex-plugin";
 const SDK_VERSION = "0.2.0";
 
@@ -30565,6 +30632,7 @@ async function drainSession(rolloutFile, run$1, { timings = DRAIN_TIMINGS, start
 //#endregion
 //#region src/sidecar.ts
 const suffix = ".traceroot";
+const submittedSuffix = ".traceroot.submitted";
 async function loadEmittedSpanIds(rolloutFile) {
 	try {
 		const data = await fs.readFile(`${rolloutFile}${suffix}`, "utf-8");
@@ -30580,6 +30648,33 @@ async function markSpansEmitted(rolloutFile, spanIds) {
 	try {
 		await fs.appendFile(`${rolloutFile}${suffix}`, `${spanIds.join("\n")}\n`, "utf-8");
 	} catch {}
+}
+/**
+* Opaque HMAC binding a submitted turn to the configured host and API key.
+* Neither the credential nor prompt text is persisted in the sidecar file.
+*/
+function submissionKey(config, sessionId, turnId) {
+	if (!config.apiKey || !sessionId || !turnId) return void 0;
+	return crypto.createHmac("sha256", config.apiKey).update(`${config.hostUrl}\0${sessionId}\0${turnId}`).digest("hex");
+}
+async function loadSubmittedTurnKeys(rolloutFile) {
+	try {
+		const data = await fs.readFile(`${rolloutFile}${submittedSuffix}`, "utf-8");
+		return new Set(data.split("\n").filter(Boolean));
+	} catch (error) {
+		if (error.code !== "ENOENT") debugLog("submitted sidecar read failed; assuming empty:", error);
+		return /* @__PURE__ */ new Set();
+	}
+}
+/** Records a submitted turn key in the sidecar if not already present. */
+async function recordSubmittedTurnKey(rolloutFile, key) {
+	if (!key) return;
+	if ((await loadSubmittedTurnKeys(rolloutFile)).has(key)) return;
+	try {
+		await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}\n`, "utf-8");
+	} catch (error) {
+		debugLog("submitted sidecar write failed:", error);
+	}
 }
 
 //#endregion
@@ -31168,6 +31263,14 @@ async function dispatch(hook, config, deps) {
 		debugLog("no transcript_path; skipping");
 		return { emitted: 0 };
 	}
+	if (hook.hook_event_name === "UserPromptSubmit") {
+		const key = submissionKey(config, hook.session_id, hook.turn_id);
+		if (key && !hook.agent_id) {
+			await recordSubmittedTurnKey(transcript, key);
+			await bindTurn(config, hook);
+		}
+		return { emitted: 0 };
+	}
 	return await withSessionLock(transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps), {
 		timings: deps?.lockTimings,
 		endsTurn: hook.hook_event_name === "Stop",
@@ -31191,6 +31294,7 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 	const getGit = deps?.getGit ?? getGitContext;
 	const findSubagentFn = deps?.findSubagent ?? locateSubagentRollout;
 	const { sessionMeta, turns } = parseRollout(await readRollout(transcript));
+	const sessionId = sessionMeta.sessionId || hook.session_id;
 	const latest = turns.at(-1);
 	const turnEnding = handOff.turnEndedAt !== void 0 && !!latest && latest.startTime <= handOff.turnEndedAt;
 	if (sessionMeta.threadSource === "subagent" || sessionMeta.parentThreadId) {
@@ -31207,6 +31311,15 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 		content: config.captureImages ? imagePolicy : textPolicy
 	};
 	const already = await loadEmittedSpanIds(transcript);
+	const submitted = await loadSubmittedTurnKeys(transcript);
+	const eligibleTurns = turns.filter((turn) => {
+		const key = submissionKey(config, sessionId, turn.turnId);
+		return key !== void 0 && submitted.has(key);
+	});
+	if (eligibleTurns.length === 0) {
+		debugLog("no turns submitted after tracing was enabled; skipping");
+		return { emitted: 0 };
+	}
 	if (!await lock.held()) {
 		debugLog("session lock lost before export; skipping");
 		return { emitted: 0 };
@@ -31217,14 +31330,17 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 	const visited = /* @__PURE__ */ new Set();
 	const turnIds = new Set(turns.flatMap((t) => t.turnId ?? []));
 	try {
-		for (const turn of turns) emitted += await emitTurnTree(sessionMeta, turn, ctx, {}, visited, 0, tracing, already, findSubagentFn, turnIds);
+		for (const turn of eligibleTurns) emitted += await emitTurnTree(sessionMeta, turn, ctx, {}, visited, 0, tracing, already, findSubagentFn, turnIds);
 	} finally {
 		try {
 			await tracing.shutdown();
 			await sendInRequests(exporter, tracing.spans, {
 				maxBytes: config.maxRequestBytes,
 				stillHeld: lock.held,
-				onDelivered: (ids) => markSpansEmitted(transcript, ids)
+				onDelivered: async (ids) => {
+					await markSpansEmitted(transcript, ids);
+					if (sessionMeta.sessionId) await recordDelivery(config, sessionMeta.sessionId, eligibleTurns, ids);
+				}
 			});
 		} finally {
 			await exporter.shutdown();

@@ -2,6 +2,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { allowsDestination } from "./setup.js";
+
 export type Config = {
   enabled: boolean;
   apiKey?: string;
@@ -74,6 +76,6 @@ export async function getConfig(cwd: string = process.cwd()): Promise<Config> {
     captureImages: truthy(envFirst("TRACEROOT_CODEX_CAPTURE_IMAGES") ?? globalJson.capture_images),
     enabled: false,
   };
-  config.enabled = truthy(enabledFlag) && Boolean(apiKey);
+  config.enabled = truthy(enabledFlag) && !!apiKey && await allowsDestination(apiKey, config.hostUrl);
   return config;
 }

@@ -1,5 +1,7 @@
 // ---- Hook payload (stdin) ----
 export type HookInput = {
+  agent_id?: string;
+  prompt?: string;
   session_id?: string;
   turn_id?: string | null;
   transcript_path?: string;
