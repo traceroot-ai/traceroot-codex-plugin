@@ -40,6 +40,7 @@ const ri = (t: string, payload: object) => ({ timestamp: `2026-11-01T00:00:${t}Z
 const parentMeta = { timestamp: "2026-11-01T00:00:00Z", type: "session_meta", payload: { id: "p166", thread_source: "user" } };
 const parentTurnLines = (t: string) => [
   ev(t, { type: "task_started", turn_id: "p-turn" }),
+  ev(t, { type: "user_message", message: "start a child" }),
   ri(t, { type: "function_call", name: "exec_command", call_id: "p-exec", arguments: "{}" }),
   ri(t, { type: "function_call_output", call_id: "p-exec", output: "start" }),
   ri(t, { type: "function_call", name: "spawn_agent", call_id: "spawn-166", arguments: "{\"task_name\":\"echo_one\"}" }),

@@ -123,6 +123,8 @@ export type Turn = {
   startTime: number;
   endTime: number;
   model?: string;
+  /** The unjoined first input identifies a submit even if the rollout was delayed. */
+  firstInput?: { text: string; at: number };
   userInput?: string;
   finalOutput?: string;
   steps: ModelStep[];

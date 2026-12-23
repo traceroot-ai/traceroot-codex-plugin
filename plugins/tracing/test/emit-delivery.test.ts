@@ -127,6 +127,7 @@ describe("dispatch with more spans than one request carries", () => {
     const lines: unknown[] = [
       { timestamp: "2026-06-30T00:00:00.000Z", type: "session_meta", payload: { id: "sess-batches" } },
       { timestamp: "2026-06-30T00:00:01.000Z", type: "event_msg", payload: { type: "task_started", turn_id: "big" } },
+      { timestamp: "2026-06-30T00:00:01.100Z", type: "event_msg", payload: { type: "user_message", message: "batch" } },
     ];
     for (let i = 0; i < TOOL_CALLS; i++) {
       const call = { type: "function_call", name: "exec_command", call_id: `c${i}`, arguments: "{}" };

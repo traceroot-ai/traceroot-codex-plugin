@@ -2,10 +2,11 @@ import { createHmac } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pendingOf } from "./lock-helpers.js";
 import { getConfig } from "../src/config.js";
-import { dispatch } from "../src/emit.js";
+import { dispatch, drain } from "../src/emit.js";
 import { makeTraceId, makeSpanId } from "../src/ids.js";
-import { copyFixture, failed, ScriptedExporter, testConfig } from "./helpers.js";
+import { copyFixture, failed, OK, ScriptedExporter, testConfig } from "./helpers.js";
 
 const attempt = "a".repeat(32), config = testConfig(), session = "sess-abc", turn = "turn-1";
 let file: string, dir: string, completed: string;
@@ -21,6 +22,8 @@ const state = (sessionId?: string) => ({
 const deps = { getGit: async () => ({}), exporter: () => new ScriptedExporter() };
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-23T23:21:33.050Z"));
   file = await copyFixture();
   completed = await readFile(file, "utf8");
   await writeFile(file, completed.split("\n").slice(0, 2).join("\n"));
@@ -29,7 +32,7 @@ beforeEach(async () => {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFile(join(dir, "codex.json"), JSON.stringify(state(session)));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 it("only records the bound root after delivery, including a retry after a failed export", async () => {
   await dispatch(hook("UserPromptSubmit"), config, deps);
@@ -69,7 +72,7 @@ it("requires an exact, one-use marker outside the original chat", async () => {
   const verified = { ...submit, prompt: "traceroot-verify-" + attempt };
   await dispatch(verified, config, deps);
   await dispatch({ ...verified, session_id: "sibling" }, config, deps);
-  await writeFile(file, completed);
+  await writeFile(file, completed.replace("list the files", verified.prompt));
   await dispatch(hook("Stop"), config, deps);
   expect(JSON.parse(await receipt()).session).toBe(session);
 });
@@ -136,8 +139,9 @@ it.each(["verified", "mismatch", "expired"])("checks the first completed export 
 it.each([true, false])("hands off a pending check only on the next turn in the same chat (original: %s)", async original => {
   await installVerifier("waiting_for_turn", original);
   const submit = hook("UserPromptSubmit");
-  await dispatch({ ...submit, prompt: original ? "hi" : "traceroot-verify-" + attempt }, config, deps);
-  await writeFile(file, completed);
+  const prompt = original ? submit.prompt : "traceroot-verify-" + attempt;
+  await dispatch({ ...submit, prompt }, config, deps);
+  await writeFile(file, completed.replace("list the files", prompt));
   expect((await dispatch(hook("Stop"), config, deps)).output).toBeUndefined();
   const next = { ...submit, turn_id: "next" };
   for (const other of [submit, { ...next, agent_id: "child" }, { ...next, session_id: "sibling" }]) {
@@ -149,6 +153,56 @@ it.each([true, false])("hands off a pending check only on the next turn in the s
     hookEventName: "UserPromptSubmit", additionalContext: expect.stringContaining(`traceroot plugins status --attempt ${attempt} --json once`),
   }}]);
   expect((await dispatch({ ...next, turn_id: "third" }, config, deps)).output).toBeUndefined();
+  expect((await readFile(join(dir, "calls"), "utf8")).trim().split("\n")).toHaveLength(1);
+});
+
+it.each([true, false])("recovers a missed first reply only in the selected chat (original: %s)", async original => {
+  await installVerifier("verified", original);
+  const submit = hook("UserPromptSubmit");
+  vi.setSystemTime(new Date("2026-06-23T23:21:32.000Z"));
+  await writeFile(file, "");
+  await dispatch({ ...submit, turn_id: "lost", prompt: original ? "lost" : "traceroot-verify-" + attempt }, config, deps);
+  await dispatch({ ...submit, session_id: "other", prompt: "traceroot-verify-" + attempt }, config, deps);
+  vi.setSystemTime(new Date("2026-06-23T23:21:33.050Z"));
+  await dispatch(submit, config, deps);
+  vi.setSystemTime(new Date("2026-06-23T23:21:39.000Z"));
+  await writeFile(file, completed);
+  const output = (await dispatch(hook("Stop"), config, deps)).output;
+  expect(output).toMatchObject({ systemMessage: expect.stringContaining("traces/exact") });
+  expect(JSON.parse(await receipt())).toMatchObject({ session, turn });
+  expect(JSON.parse(await readFile(join(dir, attempt + ".turn"), "utf8"))).toMatchObject({ session, turn });
+});
+
+it.each(["partial", "drain"])("returns verification once to the selected chat after %s delivery", async mode => {
+  await installVerifier("verified");
+  await dispatch(hook("UserPromptSubmit"), config, deps);
+  await writeFile(file, completed);
+  const stop = hook("Stop");
+  if (mode === "partial") {
+    let rootSent = false;
+    const exporter = new ScriptedExporter(spans => {
+      if (rootSent) return failed("later request failed");
+      rootSent = spans.some(s => s.spanContext().spanId === makeSpanId(turn + ":root"));
+      return OK;
+    });
+    await expect(dispatch(stop, { ...config, maxRequestBytes: 1 }, { ...deps, exporter: () => exporter }))
+      .rejects.toThrow("later request failed");
+  } else {
+    await mkdir(pendingOf(file));
+    await writeFile(join(pendingOf(file), "stop-request"), String(Date.now()));
+    await drain(stop, config, deps);
+  }
+  expect(JSON.parse(await receipt())).toMatchObject({ session, turn });
+  // A real CLI clears the pending state, binding and verifier on success.
+  await writeFile(join(dir, "codex.json"), JSON.stringify({
+    ...state(), phase: "verified", binding: undefined,
+  }));
+  for (const other of [{ session_id: "other" }, { agent_id: "child" }]) {
+    expect((await dispatch({ ...stop, ...other }, config, deps)).output).toBeUndefined();
+  }
+  const retry = mode === "drain" ? { ...hook("UserPromptSubmit"), turn_id: "another" } : stop;
+  expect((await dispatch(retry, config, deps)).output).toMatchObject({ systemMessage: expect.stringContaining("traces/exact") });
+  expect((await dispatch(retry, config, deps)).output).toBeUndefined();
   expect((await readFile(join(dir, "calls"), "utf8")).trim().split("\n")).toHaveLength(1);
 });
 

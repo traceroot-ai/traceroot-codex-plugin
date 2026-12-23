@@ -2,7 +2,7 @@ import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
 import { dispatch } from "../src/emit.js";
 import { memExporter } from "./helpers.js";
@@ -43,7 +43,13 @@ function rolloutLines(turns: Array<{ id: string; user: string; assistant: string
   return lines.join("\n");
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-18T00:00:01.050Z"));
+});
+
 afterEach(async () => {
+  vi.useRealTimers();
   while (tempDirs.length) {
     await fs.rm(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -70,7 +76,7 @@ describe("pre-enable capture boundary", () => {
 
     // Record a new prompt submitted after tracing was enabled.
     await dispatch(
-      { session_id: "sess-b", turn_id: "new-turn", hook_event_name: "UserPromptSubmit", transcript_path: transcript, cwd: dir },
+      { session_id: "sess-b", turn_id: "new-turn", prompt: "NEW_ELIGIBLE_PROMPT", hook_event_name: "UserPromptSubmit", transcript_path: transcript, cwd: dir },
       baseConfig,
       { exporter: () => memExporter(mem1), getGit: async () => ({}) },
     );
@@ -105,6 +111,41 @@ describe("pre-enable capture boundary", () => {
     expect(res3.emitted).toBe(0);
   });
 
+  it.each(["missing", "empty", "partial", "repeated"])("rejects a pre-enable prompt when the rollout is %s at submit", async mode => {
+    const transcript = path.join(await makeTempDir(), "late.jsonl");
+    const lines = rolloutLines([{ id: "active", user: "PRIVATE", assistant: "private answer" }]).split("\n");
+    if (mode !== "missing") await fs.writeFile(transcript, mode === "partial" ? lines.slice(0, 2).join("\n") : "");
+    const prompt = mode === "repeated" ? "PRIVATE" : "follow-up";
+    if (mode === "repeated") vi.setSystemTime(new Date("2026-12-18T00:00:01.200Z"));
+    const hook = { transcript_path: transcript, session_id: "sess-b", turn_id: "active", prompt };
+    const mem = new InMemorySpanExporter();
+    const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };
+    await dispatch({ ...hook, hook_event_name: "UserPromptSubmit" }, baseConfig, deps);
+    lines.splice(3, 0, lines[2]!.replace("PRIVATE", prompt).replace(".100Z", ".300Z"));
+    await fs.writeFile(transcript, lines.join("\n"));
+    for (const hook_event_name of ["PostToolUse", "Stop", "Stop"]) {
+      expect((await dispatch({ ...hook, hook_event_name }, baseConfig, deps)).emitted).toBe(0);
+    }
+    expect(mem.getFinishedSpans()).toHaveLength(0);
+    expect(await fs.readFile(transcript + ".traceroot.submitted", "utf8")).not.toContain(prompt);
+  });
+
+  it("requires a submit with the first prompt and preserves multiline prompts in a late rollout", async () => {
+    const transcript = path.join(await makeTempDir(), "late.jsonl");
+    const prompt = "first paragraph\n\nsecond paragraph";
+    const hook = { transcript_path: transcript, session_id: "sess-b", turn_id: "turn" };
+    const mem = new InMemorySpanExporter();
+    const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };
+    const submit = { ...hook, hook_event_name: "UserPromptSubmit" };
+    await dispatch(submit, baseConfig, deps);
+    await expect(fs.stat(transcript + ".traceroot.submitted")).rejects.toMatchObject({ code: "ENOENT" });
+    await dispatch({ ...submit, prompt }, baseConfig, deps);
+    await fs.writeFile(transcript, rolloutLines([{ id: "turn", user: prompt, assistant: "answer" }]));
+    const result = await dispatch({ ...hook, hook_event_name: "Stop" }, baseConfig, deps);
+    expect(result.emitted).toBeGreaterThan(0);
+    expect(await fs.readFile(transcript + ".traceroot.submitted", "utf8")).not.toContain("paragraph");
+  });
+
   it("never authorizes the start of an active turn via a follow-up, even across hook restarts", async () => {
     const dir = await makeTempDir();
     const transcript = path.join(dir, "rollout.jsonl");
@@ -125,7 +166,7 @@ describe("pre-enable capture boundary", () => {
       expect((await dispatch(hook(event, "active"), baseConfig, deps)).emitted).toBe(0);
     }
     expect(mem.getFinishedSpans()).toHaveLength(0);
-    await dispatch(hook("UserPromptSubmit", "next"), baseConfig, deps);
+    await dispatch({ ...hook("UserPromptSubmit", "next"), prompt: "NEXT_TURN" }, baseConfig, deps);
     const next = { id: "next", user: "NEXT_TURN", assistant: "new answer" };
     await fs.appendFile(transcript, "\n" + rolloutLines([first, next]).split("\n").slice(5).join("\n"));
     await dispatch(hook("Stop", "next"), baseConfig, deps);
@@ -137,7 +178,7 @@ describe("pre-enable capture boundary", () => {
   it("keeps a turn that was enabled from its first submit, including a later follow-up", async () => {
     const dir = await makeTempDir();
     const transcript = path.join(dir, "normal.jsonl");
-    const hook = { transcript_path: transcript, session_id: "sess-b", turn_id: "normal", hook_event_name: "UserPromptSubmit" };
+    const hook = { transcript_path: transcript, session_id: "sess-b", turn_id: "normal", prompt: "START_ENABLED", hook_event_name: "UserPromptSubmit" };
     const lines = rolloutLines([{ id: "normal", user: "START_ENABLED", assistant: "reply" }]).split("\n");
     const mem = new InMemorySpanExporter();
     const deps = { exporter: () => memExporter(mem), getGit: async () => ({}) };

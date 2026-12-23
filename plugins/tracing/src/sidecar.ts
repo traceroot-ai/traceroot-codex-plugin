@@ -36,21 +36,26 @@ export function submissionKey(
   config: Pick<Config, "hostUrl" | "apiKey">,
   sessionId: string | undefined,
   turnId: string | null | undefined,
+  prompt: string | undefined,
 ): string | undefined {
-  if (!config.apiKey || !sessionId || !turnId) return undefined;
+  if (!config.apiKey || !sessionId || !turnId || typeof prompt !== "string") return undefined;
   return crypto
     .createHmac("sha256", config.apiKey)
-    .update(`${config.hostUrl}\0${sessionId}\0${turnId}`)
+    .update(JSON.stringify([config.hostUrl, sessionId, turnId, prompt]))
     .digest("hex");
 }
 
-export async function loadSubmittedTurnKeys(rolloutFile: string): Promise<Map<string, number>> {
+type Grant = { since: number; submittedAt: number };
+
+export async function loadSubmittedTurnKeys(rolloutFile: string): Promise<Map<string, Grant>> {
   try {
     const data = await fs.readFile(`${rolloutFile}${submittedSuffix}`, "utf-8");
-    const keys = new Map<string, number>();
+    const keys = new Map<string, Grant>();
     for (const line of data.split("\n")) {
-      const [key, start] = line.split(":");
-      if (key && start && Number.isSafeInteger(Number(start))) keys.set(key, Number(start));
+      const [key, start, at] = line.split(":");
+      if (key && start && at && Number.isSafeInteger(Number(start)) && Number.isSafeInteger(Number(at))) {
+        keys.set(key, { since: Number(start), submittedAt: Number(at) });
+      }
     }
     return keys;
   } catch (error) {
@@ -62,12 +67,12 @@ export async function loadSubmittedTurnKeys(rolloutFile: string): Promise<Map<st
 }
 
 /** Records a submitted turn key in the sidecar if not already present. */
-export async function recordSubmittedTurnKey(rolloutFile: string, key: string, since = 0): Promise<void> {
+export async function recordSubmittedTurnKey(rolloutFile: string, key: string, since: number, submittedAt: number): Promise<void> {
   if (!key) return;
   const existing = await loadSubmittedTurnKeys(rolloutFile);
   if (existing.has(key)) return;
   try {
-    await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}\n`, "utf-8");
+    await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}:${submittedAt}\n`, "utf-8");
   } catch (error) {
     debugLog("submitted sidecar write failed:", error);
   }

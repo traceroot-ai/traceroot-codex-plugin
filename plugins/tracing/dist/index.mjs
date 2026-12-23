@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import * as fs from "node:fs/promises";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import * as os$1 from "node:os";
 import { homedir } from "node:os";
 import * as path from "node:path";
@@ -200,16 +200,47 @@ async function checkDelivery(a, config) {
 		return manual;
 	}
 }
-async function recordDelivery(config, session, turns, delivered) {
+function noticePath(config, session) {
+	const key = createHmac("sha256", config.apiKey).update(JSON.stringify([
+		"codex-notice",
+		config.hostUrl,
+		session
+	])).digest("hex");
+	return join(directory(), key + ".notice");
+}
+async function verifyDelivery(d, config, hook) {
+	const output = await checkDelivery(d.setup, config);
+	if (!output || !("systemMessage" in output)) return;
+	if (hook?.session_id === d.session && !hook.agent_id && hook.hook_event_name !== "SubagentStop") return output;
+	const path$1 = noticePath(config, d.session);
+	const temp = path$1 + "." + d.setup.attempt;
+	try {
+		await writeFile(temp, JSON.stringify({
+			attempt: d.setup.attempt,
+			message: output.systemMessage
+		}), { mode: 384 });
+		await rename(temp, path$1);
+	} catch {}
+}
+async function takeNotice(config, hook) {
+	if (!config.apiKey || !hook.session_id || hook.agent_id || hook.hook_event_name === "SubagentStop") return;
+	try {
+		const path$1 = noticePath(config, hook.session_id);
+		const notice = JSON.parse(await readFile(path$1, "utf8"));
+		const a = JSON.parse(await readFile(join(directory(), "codex.json"), "utf8"));
+		await unlink(path$1);
+		if (a.attempt === notice.attempt && a.host === config.hostUrl && Date.now() < a.expiresAt && (a.phase === "verified" || a.phase === "waiting_for_turn") && typeof notice.message === "string") return { systemMessage: notice.message };
+	} catch {}
+}
+async function recordDelivery(config, session, turns, delivered, submissions) {
 	try {
 		const a = await active(config);
 		if (!a || a.session && a.session !== session) return;
 		const bound = JSON.parse(await readFile(join(directory(), a.attempt + ".turn"), "utf8"));
 		if (session !== bound.session || bound.submittedAt < a.armedAt) return;
-		const turn = turns.find((t) => t.turnId === bound.turn);
-		if (!turn?.turnId || turn.aborted || !turn.userInput || turn.startTime < a.armedAt) return;
+		const turn = turns.find((t) => t.turnId && !t.aborted && t.userInput && t.startTime >= a.armedAt && (t.turnId === bound.turn || (submissions.get(t) ?? 0) > bound.submittedAt) && delivered.includes(makeSpanId(t.turnId + ":root")));
+		if (!turn?.turnId) return;
 		const root = makeSpanId(turn.turnId + ":root");
-		if (!delivered.includes(root)) return;
 		const receipt = {
 			attempt: a.attempt,
 			client: a.client,
@@ -220,11 +251,26 @@ async function recordDelivery(config, session, turns, delivered) {
 			startedAt: turn.startTime,
 			sentAt: Date.now()
 		};
-		await writeFile(join(directory(), a.attempt + ".receipt"), JSON.stringify(receipt), {
+		const prefix = join(directory(), a.attempt);
+		await writeFile(prefix + ".receipt", JSON.stringify(receipt), {
 			mode: 384,
 			flag: "wx"
 		});
-		return a;
+		if (turn.turnId !== bound.turn) {
+			await writeFile(prefix + ".next", JSON.stringify({
+				session,
+				turn: turn.turnId,
+				submittedAt: submissions.get(turn)
+			}), {
+				mode: 384,
+				flag: "wx"
+			});
+			await rename(prefix + ".next", prefix + ".turn");
+		}
+		return {
+			setup: a,
+			session
+		};
 	} catch {}
 }
 
@@ -30725,17 +30771,25 @@ async function markSpansEmitted(rolloutFile, spanIds) {
 * Opaque HMAC binding a submitted turn to the configured host and API key.
 * Neither the credential nor prompt text is persisted in the sidecar file.
 */
-function submissionKey(config, sessionId, turnId) {
-	if (!config.apiKey || !sessionId || !turnId) return void 0;
-	return crypto.createHmac("sha256", config.apiKey).update(`${config.hostUrl}\0${sessionId}\0${turnId}`).digest("hex");
+function submissionKey(config, sessionId, turnId, prompt) {
+	if (!config.apiKey || !sessionId || !turnId || typeof prompt !== "string") return void 0;
+	return crypto.createHmac("sha256", config.apiKey).update(JSON.stringify([
+		config.hostUrl,
+		sessionId,
+		turnId,
+		prompt
+	])).digest("hex");
 }
 async function loadSubmittedTurnKeys(rolloutFile) {
 	try {
 		const data = await fs.readFile(`${rolloutFile}${submittedSuffix}`, "utf-8");
 		const keys = /* @__PURE__ */ new Map();
 		for (const line of data.split("\n")) {
-			const [key, start] = line.split(":");
-			if (key && start && Number.isSafeInteger(Number(start))) keys.set(key, Number(start));
+			const [key, start, at] = line.split(":");
+			if (key && start && at && Number.isSafeInteger(Number(start)) && Number.isSafeInteger(Number(at))) keys.set(key, {
+				since: Number(start),
+				submittedAt: Number(at)
+			});
 		}
 		return keys;
 	} catch (error) {
@@ -30744,11 +30798,11 @@ async function loadSubmittedTurnKeys(rolloutFile) {
 	}
 }
 /** Records a submitted turn key in the sidecar if not already present. */
-async function recordSubmittedTurnKey(rolloutFile, key, since = 0) {
+async function recordSubmittedTurnKey(rolloutFile, key, since, submittedAt) {
 	if (!key) return;
 	if ((await loadSubmittedTurnKeys(rolloutFile)).has(key)) return;
 	try {
-		await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}\n`, "utf-8");
+		await fs.appendFile(`${rolloutFile}${submittedSuffix}`, `${key}:${since}:${submittedAt}\n`, "utf-8");
 	} catch (error) {
 		debugLog("submitted sidecar write failed:", error);
 	}
@@ -31109,7 +31163,11 @@ function parseRollout(lines) {
 		}
 		return step;
 	};
-	const appendAuthoritativeUserInput = (t, text) => {
+	const appendAuthoritativeUserInput = (t, text, at) => {
+		t.firstInput ??= {
+			text,
+			at
+		};
 		let inputs = authoritativeUserInputs.get(t);
 		if (!inputs) {
 			inputs = /* @__PURE__ */ new Set();
@@ -31158,12 +31216,12 @@ function parseRollout(lines) {
 					turns.push(turn);
 					break;
 				case "user_message":
-					if (turn && typeof p.message === "string" && !isInjectedUserMessage(p.message)) appendAuthoritativeUserInput(turn, p.message);
+					if (turn && typeof p.message === "string" && !isInjectedUserMessage(p.message)) appendAuthoritativeUserInput(turn, p.message, at);
 					break;
 				case "item_completed":
 					if (turn && p.item?.type === "UserMessage") {
 						const text = messageText(p.item.content);
-						if (text) appendAuthoritativeUserInput(turn, text);
+						if (text) appendAuthoritativeUserInput(turn, text, at);
 					}
 					if (turn && p.item?.type === "SubAgentActivity" && p.item.kind === "started") {
 						const { agent_thread_id: threadId, id: spawnCallId } = p.item;
@@ -31241,7 +31299,10 @@ function parseRollout(lines) {
 			else if (p.type === "message") {
 				const text = messageText(p.content);
 				if (p.role === "user") {
-					if (text && !isInjectedFallbackText(text) && !userInputFallback.has(turn)) userInputFallback.set(turn, text);
+					if (text && !isInjectedFallbackText(text) && !userInputFallback.has(turn)) userInputFallback.set(turn, {
+						text,
+						at
+					});
 					if (!text || !isInjectedFallbackText(text)) {
 						for (const url of messageImages(p.content)) if (!turn.steps.some((t) => t.userImages?.includes(url))) (s.userImages ??= []).push(url);
 					}
@@ -31280,7 +31341,10 @@ function parseRollout(lines) {
 			continue;
 		}
 	}
-	for (const t of turns) t.userInput ??= userInputFallback.get(t);
+	for (const t of turns) {
+		t.firstInput ??= userInputFallback.get(t);
+		t.userInput ??= t.firstInput?.text;
+	}
 	return {
 		sessionMeta,
 		turns
@@ -31352,34 +31416,38 @@ async function dispatch(hook, config, deps) {
 		return { emitted: 0 };
 	}
 	if (hook.hook_event_name === "UserPromptSubmit") {
-		const key = submissionKey(config, hook.session_id, hook.turn_id);
+		const submittedAt = Date.now();
+		const key = submissionKey(config, hook.session_id, hook.turn_id, hook.prompt);
 		if (!key || hook.agent_id) return { emitted: 0 };
 		const setup = await currentSetup(config);
 		const since = setup?.armedAt ?? 0;
 		if (!await freshTurn(transcript, hook, since)) return { emitted: 0 };
-		await recordSubmittedTurnKey(transcript, key, since);
-		const output = setup && await bindTurn(setup, hook);
-		return output ? {
+		await recordSubmittedTurnKey(transcript, key, since, submittedAt);
+		const output$1 = await takeNotice(config, hook) ?? (setup && await bindTurn(setup, hook));
+		return output$1 ? {
 			emitted: 0,
-			output
+			output: output$1
 		} : { emitted: 0 };
 	}
 	let delivered;
-	const result = await withSessionLock(transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, (a) => {
-		delivered = a;
-	}), {
-		timings: deps?.lockTimings,
-		endsTurn: hook.hook_event_name === "Stop",
-		startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook)
-	});
-	if (delivered) {
-		const output = await checkDelivery(delivered, config);
-		if (output && !hook.agent_id && hook.hook_event_name !== "SubagentStop") return {
-			emitted: result?.emitted ?? 0,
-			output
-		};
+	let result;
+	try {
+		result = await withSessionLock(transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, (a) => {
+			delivered = a;
+		}), {
+			timings: deps?.lockTimings,
+			endsTurn: hook.hook_event_name === "Stop",
+			startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook)
+		});
+	} catch (error) {
+		if (delivered) await verifyDelivery(delivered, config);
+		throw error;
 	}
-	return result ?? { emitted: 0 };
+	const output = delivered ? await verifyDelivery(delivered, config, hook) : await takeNotice(config, hook);
+	return output ? {
+		emitted: result?.emitted ?? 0,
+		output
+	} : result ?? { emitted: 0 };
 }
 /** Serves, as a drainer, the runs the session's hooks left behind (see drainSession). */
 async function drain(hook, config, deps) {
@@ -31390,13 +31458,16 @@ async function drain(hook, config, deps) {
 		cwd: hook.cwd
 	};
 	let delivered;
-	await drainSession(transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, (a) => {
-		delivered = a;
-	}), {
-		timings: deps?.drainTimings,
-		startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session)
-	});
-	if (delivered) await checkDelivery(delivered, config);
+	try {
+		await drainSession(transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, (a) => {
+			delivered = a;
+		}), {
+			timings: deps?.drainTimings,
+			startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session)
+		});
+	} finally {
+		if (delivered) await verifyDelivery(delivered, config);
+	}
 }
 async function emitSession(hook, transcript, config, lock, handOff, deps, onReceipt) {
 	const getGit = deps?.getGit ?? getGitContext;
@@ -31420,10 +31491,14 @@ async function emitSession(hook, transcript, config, lock, handOff, deps, onRece
 	};
 	const already = await loadEmittedSpanIds(transcript);
 	const submitted = await loadSubmittedTurnKeys(transcript);
+	const submissions = /* @__PURE__ */ new Map();
 	const eligibleTurns = turns.filter((turn) => {
-		const key = submissionKey(config, sessionId, turn.turnId);
-		const since = key && submitted.get(key);
-		return typeof since === "number" && turn.startTime >= since;
+		if (!turn.firstInput) return false;
+		const key = submissionKey(config, sessionId, turn.turnId, turn.firstInput.text);
+		const grant = key && submitted.get(key);
+		if (!grant || !(turn.startTime >= grant.since && turn.firstInput.at >= grant.submittedAt)) return false;
+		submissions.set(turn, grant.submittedAt);
+		return true;
 	});
 	if (eligibleTurns.length === 0) {
 		debugLog("no turns submitted after tracing was enabled; skipping");
@@ -31450,7 +31525,7 @@ async function emitSession(hook, transcript, config, lock, handOff, deps, onRece
 					await markSpansEmitted(transcript, ids);
 					if (sessionMeta.sessionId) {
 						const complete = eligibleTurns.filter((t) => t.completed || turnEnding && t === latest);
-						const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids);
+						const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids, submissions);
 						if (attempt) onReceipt(attempt);
 					}
 				}

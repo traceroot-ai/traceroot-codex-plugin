@@ -157,7 +157,7 @@ export const withCurrentSdkVersion = (spans: unknown): EmittableSpan[] => (spans
 export async function markAllTurnsSubmitted(transcript: string, config: Pick<Config, "hostUrl" | "apiKey">): Promise<void> {
   const { sessionMeta, turns } = parseRollout(await readRollout(transcript));
   for (const turn of turns) {
-    const key = submissionKey(config, sessionMeta.sessionId, turn.turnId);
-    if (key) await recordSubmittedTurnKey(transcript, key);
+    const key = submissionKey(config, sessionMeta.sessionId, turn.turnId, turn.firstInput?.text);
+    if (key) await recordSubmittedTurnKey(transcript, key, 0, 0);
   }
 }

@@ -7,7 +7,7 @@ import { getGitContext } from "./git.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { drainSession, type HandOff, type LockTimings, type SessionLock, withSessionLock } from "./lock.js";
 import { loadEmittedSpanIds, loadSubmittedTurnKeys, markSpansEmitted, recordSubmittedTurnKey, submissionKey } from "./sidecar.js";
-import { type Attempt, type HookOutput, bindTurn, checkDelivery, currentSetup, recordDelivery } from "./setup.js";
+import { type Delivery, type HookOutput, bindTurn, currentSetup, recordDelivery, takeNotice, verifyDelivery } from "./setup.js";
 import { emitSpan, planTurnSpans, type EmitCtx, type PlanOpts } from "./spans.js";
 import { locateSubagentRollout } from "./subagents.js";
 import { parseRollout, readRollout } from "./transcript.js";
@@ -135,31 +135,37 @@ export async function dispatch(
   const transcript = hook.transcript_path;
   if (!transcript) { debugLog("no transcript_path; skipping"); return { emitted: 0 }; }
   if (hook.hook_event_name === "UserPromptSubmit") {
-    const key = submissionKey(config, hook.session_id, hook.turn_id);
+    const submittedAt = Date.now();
+    const key = submissionKey(config, hook.session_id, hook.turn_id, hook.prompt);
     if (!key || hook.agent_id) return { emitted: 0 };
     const setup = await currentSetup(config);
     const since = setup?.armedAt ?? 0;
     if (!(await freshTurn(transcript, hook, since))) return { emitted: 0 };
     // Keep the capture boundary with the grant even after setup expires.
-    await recordSubmittedTurnKey(transcript, key, since);
-    const output = setup && (await bindTurn(setup, hook));
+    await recordSubmittedTurnKey(transcript, key, since, submittedAt);
+    const output = (await takeNotice(config, hook)) ?? (setup && await bindTurn(setup, hook));
     return output ? { emitted: 0, output } : { emitted: 0 };
   }
-  let delivered: Attempt | undefined;
+  let delivered: Delivery | undefined;
   // Reading the rollout, exporting and recording what was sent run under the
   // session's lock, so concurrent hooks of one session deliver in the order they read.
-  const result = await withSessionLock(
-    transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
-      timings: deps?.lockTimings,
-      endsTurn: hook.hook_event_name === "Stop",
-      startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook),
-    },
-  );
-  if (delivered) {
-    const output = await checkDelivery(delivered, config);
-    if (output && !hook.agent_id && hook.hook_event_name !== "SubagentStop") return { emitted: result?.emitted ?? 0, output };
+  let result;
+  try {
+    result = await withSessionLock(
+      transcript, (lock, handOff) => emitSession(hook, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
+        timings: deps?.lockTimings,
+        endsTurn: hook.hook_event_name === "Stop",
+        startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(hook),
+      },
+    );
+  } catch (error) {
+    // The root can be accepted before a later request fails. A retry only
+    // sends the missing spans, so it cannot trigger verification again.
+    if (delivered) await verifyDelivery(delivered, config);
+    throw error;
   }
-  return result ?? { emitted: 0 };
+  const output = delivered ? await verifyDelivery(delivered, config, hook) : await takeNotice(config, hook);
+  return output ? { emitted: result?.emitted ?? 0, output } : result ?? { emitted: 0 };
 }
 
 /** Serves, as a drainer, the runs the session's hooks left behind (see drainSession). */
@@ -168,18 +174,21 @@ export async function drain(hook: HookInput, config: Config, deps?: Partial<Deps
   if (!transcript) return;
   // No hook event of its own: it ends a turn only for a Stop among the runs it serves.
   const session: HookInput = { transcript_path: transcript, cwd: hook.cwd };
-  let delivered: Attempt | undefined;
-  await drainSession(
-    transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
-      timings: deps?.drainTimings,
-      startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session),
-    },
-  );
-  if (delivered) await checkDelivery(delivered, config);
+  let delivered: Delivery | undefined;
+  try {
+    await drainSession(
+      transcript, (lock, handOff) => emitSession(session, transcript, config, lock, handOff, deps, a => { delivered = a; }), {
+        timings: deps?.drainTimings,
+        startDrainer: () => (deps?.startDrainer ?? spawnDrainer)(session),
+      },
+    );
+  } finally {
+    if (delivered) await verifyDelivery(delivered, config);
+  }
 }
 
 async function emitSession(
-  hook: HookInput, transcript: string, config: Config, lock: SessionLock, handOff: HandOff, deps: Partial<Deps> | undefined, onReceipt: (a: Attempt) => void,
+  hook: HookInput, transcript: string, config: Config, lock: SessionLock, handOff: HandOff, deps: Partial<Deps> | undefined, onReceipt: (a: Delivery) => void,
 ): Promise<{ emitted: number }> {
   const getGit = deps?.getGit ?? getGitContext;
   const findSubagentFn = deps?.findSubagent ?? locateSubagentRollout;
@@ -215,10 +224,16 @@ async function emitSession(
 
   const already = await loadEmittedSpanIds(transcript);
   const submitted = await loadSubmittedTurnKeys(transcript);
+  const submissions = new Map<Turn, number>();
   const eligibleTurns = turns.filter((turn) => {
-    const key = submissionKey(config, sessionId, turn.turnId);
-    const since = key && submitted.get(key);
-    return typeof since === "number" && turn.startTime >= since;
+    // A delayed rollout can hide an earlier prompt with the same turn ID.
+    // Its first input must match the submit, even when the user repeated it.
+    if (!turn.firstInput) return false;
+    const key = submissionKey(config, sessionId, turn.turnId, turn.firstInput.text);
+    const grant = key && submitted.get(key);
+    if (!grant || !(turn.startTime >= grant.since && turn.firstInput.at >= grant.submittedAt)) return false;
+    submissions.set(turn, grant.submittedAt);
+    return true;
   });
   if (eligibleTurns.length === 0) {
     debugLog("no turns submitted after tracing was enabled; skipping");
@@ -252,7 +267,7 @@ async function emitSession(
           await markSpansEmitted(transcript, ids);
           if (sessionMeta.sessionId) {
             const complete = eligibleTurns.filter(t => t.completed || (turnEnding && t === latest));
-            const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids);
+            const attempt = await recordDelivery(config, sessionMeta.sessionId, complete, ids, submissions);
             if (attempt) onReceipt(attempt);
           }
         },
