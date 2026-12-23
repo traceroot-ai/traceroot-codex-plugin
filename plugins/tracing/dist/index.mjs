@@ -30565,6 +30565,7 @@ async function drainSession(rolloutFile, run$1, { timings = DRAIN_TIMINGS, start
 //#endregion
 //#region src/sidecar.ts
 const suffix = ".traceroot";
+const gitSuffix = ".traceroot.git";
 async function loadEmittedSpanIds(rolloutFile) {
 	try {
 		const data = await fs.readFile(`${rolloutFile}${suffix}`, "utf-8");
@@ -30579,6 +30580,36 @@ async function markSpansEmitted(rolloutFile, spanIds) {
 	if (spanIds.length === 0) return;
 	try {
 		await fs.appendFile(`${rolloutFile}${suffix}`, `${spanIds.join("\n")}\n`, "utf-8");
+	} catch {}
+}
+/**
+* The git context recorded for each turn, by turn id. The trace root of every turn is
+* sent again on every hook, so a finished turn needs the commit it ran on, not the
+* one checked out now.
+*/
+async function loadTurnGit(rolloutFile) {
+	const recorded = /* @__PURE__ */ new Map();
+	const data = await fs.readFile(`${rolloutFile}${gitSuffix}`, "utf-8").catch(() => "");
+	for (const line of data.split("\n")) try {
+		const { turnId, repo, ref } = JSON.parse(line);
+		if (typeof turnId === "string") recorded.set(turnId, {
+			repo,
+			ref
+		});
+	} catch {}
+	return recorded;
+}
+/**
+* Records the git context `turnId` ran with; the last one recorded for a turn wins. It
+* starts on a new line, so a record a killed hook cut short can't swallow it.
+*/
+async function recordTurnGit(rolloutFile, turnId, git) {
+	try {
+		await fs.appendFile(`${rolloutFile}${gitSuffix}`, `\n${JSON.stringify({
+			turnId,
+			repo: git.repo,
+			ref: git.ref
+		})}\n`, "utf-8");
 	} catch {}
 }
 
@@ -31211,13 +31242,22 @@ async function emitSession(hook, transcript, config, lock, handOff, deps) {
 		debugLog("session lock lost before export; skipping");
 		return { emitted: 0 };
 	}
+	const turnGit = await loadTurnGit(transcript);
+	if (latest?.turnId && (git.repo || git.ref)) {
+		const last = turnGit.get(latest.turnId);
+		if (last?.repo !== git.repo || last?.ref !== git.ref) await recordTurnGit(transcript, latest.turnId, git);
+		turnGit.set(latest.turnId, git);
+	}
 	const exporter = (deps?.exporter ?? otlpExporter)(config);
 	const tracing = buildTracing();
 	let emitted = 0;
 	const visited = /* @__PURE__ */ new Set();
 	const turnIds = new Set(turns.flatMap((t) => t.turnId ?? []));
 	try {
-		for (const turn of turns) emitted += await emitTurnTree(sessionMeta, turn, ctx, {}, visited, 0, tracing, already, findSubagentFn, turnIds);
+		for (const turn of turns) emitted += await emitTurnTree(sessionMeta, turn, {
+			...ctx,
+			git: turnGit.get(turn.turnId ?? "") ?? git
+		}, {}, visited, 0, tracing, already, findSubagentFn, turnIds);
 	} finally {
 		try {
 			await tracing.shutdown();

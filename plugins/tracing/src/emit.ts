@@ -6,7 +6,9 @@ import { buildTracing, otlpExporter, sendInRequests, type Tracing } from "./expo
 import { getGitContext } from "./git.js";
 import { makeSpanId, makeTraceId } from "./ids.js";
 import { drainSession, type HandOff, type LockTimings, type SessionLock, withSessionLock } from "./lock.js";
-import { loadEmittedSpanIds, markSpansEmitted } from "./sidecar.js";
+import {
+  type GitContext, loadEmittedSpanIds, loadTurnGit, markSpansEmitted, recordTurnGit,
+} from "./sidecar.js";
 import { emitSpan, planTurnSpans, type EmitCtx, type PlanOpts } from "./spans.js";
 import { locateSubagentRollout } from "./subagents.js";
 import { parseRollout, readRollout } from "./transcript.js";
@@ -170,7 +172,7 @@ async function emitSession(
   }
 
   const cwd = sessionMeta.cwd ?? hook.cwd ?? process.cwd();
-  const git = await getGit(cwd).catch(() => ({}));
+  const git: GitContext = await getGit(cwd).catch(() => ({}));
   const ctx: EmitCtx = {
     environment: config.environment, userId: config.userId, git, maxChars: config.maxChars,
     turnEnding,
@@ -180,6 +182,13 @@ async function emitSession(
   const already = await loadEmittedSpanIds(transcript);
   // A hook that froze past the stale limit and lost the lock must not send what it read.
   if (!(await lock.held())) { debugLog("session lock lost before export; skipping"); return { emitted: 0 }; }
+  // HEAD now belongs to the latest turn only; earlier turns keep what they ran with.
+  const turnGit = await loadTurnGit(transcript);
+  if (latest?.turnId && (git.repo || git.ref)) {
+    const last = turnGit.get(latest.turnId);
+    if (last?.repo !== git.repo || last?.ref !== git.ref) await recordTurnGit(transcript, latest.turnId, git);
+    turnGit.set(latest.turnId, git);
+  }
   const exporter = (deps?.exporter ?? otlpExporter)(config);
   const tracing = buildTracing();
   let emitted = 0;
@@ -191,7 +200,7 @@ async function emitSession(
   try {
     for (const turn of turns) {
       emitted += await emitTurnTree(
-        sessionMeta, turn, ctx, {}, visited, 0,
+        sessionMeta, turn, { ...ctx, git: turnGit.get(turn.turnId ?? "") ?? git }, {}, visited, 0,
         tracing, already, findSubagentFn, turnIds,
       );
     }
