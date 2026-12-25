@@ -65,6 +65,52 @@ async function replaceLock(rollout: string, owner: string): Promise<void> {
 }
 
 describe("withSessionLock under exact interleavings", () => {
+  it.skipIf(process.platform !== "win32")(
+  "does not run unlocked when a rename fails with EPERM during stale lock recovery",
+  async () => {
+    const rollout = await rolloutPath();
+
+    await staleLock(rollout, `${process.pid}.frozen`);
+
+    let injected = false;
+    const locked: boolean[] = [];
+
+    steps.before = async (op, [, to]) => {
+      if (
+        injected ||
+        op !== "rename" ||
+        to !== lockOf(rollout)
+      ) return;
+
+      injected = true;
+
+      // Simulate another hook removing the stale lock
+      // before the failing hook checks its existence.
+      await real.rm(lockOf(rollout), {
+        recursive: true,
+        force: true
+      });
+
+      throw Object.assign(new Error("EPERM"), {
+        code: "EPERM",
+        syscall: "rename"
+      });
+    };
+
+    await withSessionLock(
+      rollout,
+      async () => {
+        locked.push(
+          await exists(lockOf(rollout))
+        );
+      },
+      { timings: T }
+    );
+
+    expect(injected).toBe(true);
+    expect(locked).toEqual([true]);
+  }
+);
   it("does not remove a lock that another hook took over just before this hook released", async () => {
     const rollout = await rolloutPath();
     const other = `${process.pid}.other`;

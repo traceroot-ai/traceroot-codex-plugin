@@ -113,7 +113,15 @@ async function tryCreate(lockDir: string, owner: string): Promise<"created" | "e
     return "created";
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOTEMPTY" || code === "EEXIST") return "exists";
+    if (
+      code === "ENOTEMPTY" ||
+      code === "EEXIST" ||
+      (process.platform === "win32" && 
+        code === "EPERM" &&
+        (error as NodeJS.ErrnoException).syscall === "rename")
+    ) { 
+      return "exists";
+    }
     // Some systems refuse to rename over any directory: what counts is whether a lock is there.
     return (await fs.lstat(lockDir).then(() => true, () => false)) ? "exists" : (error as Error);
   } finally {
@@ -247,11 +255,14 @@ async function acquire(
       if (attempt === "busy") return asked ? "handed-off" : "not-handed-off";
     }
     if (attempt === "held") return "held";
+
     if (attempt instanceof Error) {
       // Fail open, like the sidecar: a lock that can't be created must not stop emission.
       debugLog("session lock unavailable; continuing without it:", attempt);
       return "unlocked";
     }
+
+  
     await (t.sleep ?? sleep)(t.pollMs);
   }
 }
