@@ -5807,7 +5807,7 @@ var require_src$7 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/OTLPExporterBase.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/OTLPExporterBase.js
 var OTLPExporterBase;
 var init_OTLPExporterBase = __esmMin((() => {
 	OTLPExporterBase = class {
@@ -5833,7 +5833,7 @@ var init_OTLPExporterBase = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/types.js
 var OTLPExporterError;
 var init_types = __esmMin((() => {
 	OTLPExporterError = class extends Error {
@@ -5849,7 +5849,7 @@ var init_types = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-configuration.js
 function validateTimeoutMillis(timeoutMillis) {
 	if (Number.isFinite(timeoutMillis) && timeoutMillis > 0) return timeoutMillis;
 	throw new Error(`Configuration: timeoutMillis is invalid, expected number greater than 0 (actual: '${timeoutMillis}')`);
@@ -5880,7 +5880,7 @@ function getSharedConfigurationDefaults() {
 var init_shared_configuration = __esmMin((() => {}));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/legacy-node-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/legacy-node-configuration.js
 var CompressionAlgorithm;
 var init_legacy_node_configuration = __esmMin((() => {
 	;
@@ -5891,7 +5891,7 @@ var init_legacy_node_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/bounded-queue-export-promise-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/bounded-queue-export-promise-handler.js
 /**
 * Promise queue for keeping track of export promises. Finished promises will be auto-dequeued.
 * Allows for awaiting all promises in the queue.
@@ -5929,7 +5929,7 @@ var init_bounded_queue_export_promise_handler = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/logging-response-handler.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/logging-response-handler.js
 function isPartialSuccessResponse(response) {
 	return Object.prototype.hasOwnProperty.call(response, "partialSuccess");
 }
@@ -5947,7 +5947,7 @@ var init_logging_response_handler = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-export-delegate.js
 /**
 * Creates a generic delegate for OTLP exports which only contains parts of the OTLP export that are shared across all
 * signals.
@@ -6033,7 +6033,7 @@ var init_otlp_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-network-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-network-export-delegate.js
 function createOtlpNetworkExportDelegate(options, serializer, transport) {
 	return createOtlpExportDelegate({
 		transport,
@@ -6047,7 +6047,7 @@ var init_otlp_network_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index.js
 var esm_exports = /* @__PURE__ */ __exportAll({
 	CompressionAlgorithm: () => CompressionAlgorithm,
 	OTLPExporterBase: () => OTLPExporterBase,
@@ -9739,7 +9739,7 @@ var require_minimal = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/generated/root.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/generated/root.js
 var require_root = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	var $protobuf = require_minimal();
@@ -21471,7 +21471,7 @@ var require_root = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/hex-to-binary.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/hex-to-binary.js
 var require_hex_to_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.hexToBinary = void 0;
@@ -21494,7 +21494,7 @@ var require_hex_to_binary = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/utils.js
 var require_utils$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.getOtlpEncoder = exports.encodeAsString = exports.encodeAsLongBits = exports.toLongBits = exports.hrTimeToNanos = void 0;
@@ -21547,7 +21547,7 @@ var require_utils$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/common/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/common/internal.js
 var require_internal$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.toAnyValue = exports.toKeyValue = exports.toAttributes = exports.createInstrumentationScope = exports.createResource = void 0;
@@ -21596,7 +21596,7 @@ var require_internal$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/internal.js
 var require_internal$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.toLogAttributes = exports.createExportLogsServiceRequest = void 0;
@@ -21667,7 +21667,7 @@ var require_internal$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/logs.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/logs.js
 var require_logs$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufLogsSerializer = void 0;
@@ -21687,7 +21687,7 @@ var require_logs$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/protobuf/index.js
 var require_protobuf$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufLogsSerializer = void 0;
@@ -26614,7 +26614,7 @@ var require_src$5 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal-types.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal-types.js
 var require_internal_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.EAggregationTemporality = void 0;
@@ -26685,7 +26685,7 @@ var require_internal_types = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/internal.js
 var require_internal$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createExportMetricsServiceRequest = exports.toMetric = exports.toScopeMetrics = exports.toResourceMetrics = void 0;
@@ -26820,7 +26820,7 @@ var require_internal$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/metrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/metrics.js
 var require_metrics$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufMetricsSerializer = void 0;
@@ -26840,7 +26840,7 @@ var require_metrics$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/protobuf/index.js
 var require_protobuf$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufMetricsSerializer = void 0;
@@ -26854,7 +26854,7 @@ var require_protobuf$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/internal.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/internal.js
 var require_internal = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.createExportTraceServiceRequest = exports.toOtlpSpanEvent = exports.toOtlpLink = exports.sdkSpanToOtlpSpan = void 0;
@@ -26963,7 +26963,7 @@ var require_internal = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/trace.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/trace.js
 var require_trace$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufTraceSerializer = void 0;
@@ -26983,7 +26983,7 @@ var require_trace$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/protobuf/index.js
 var require_protobuf = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.ProtobufTraceSerializer = void 0;
@@ -26997,7 +26997,7 @@ var require_protobuf = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/logs.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/logs.js
 var require_logs = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonLogsSerializer = void 0;
@@ -27019,7 +27019,7 @@ var require_logs = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/logs/json/index.js
 var require_json$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonLogsSerializer = void 0;
@@ -27033,7 +27033,7 @@ var require_json$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/metrics.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/metrics.js
 var require_metrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonMetricsSerializer = void 0;
@@ -27052,7 +27052,7 @@ var require_metrics = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/metrics/json/index.js
 var require_json$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonMetricsSerializer = void 0;
@@ -27066,7 +27066,7 @@ var require_json$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/trace.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/trace.js
 var require_trace = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = void 0;
@@ -27088,7 +27088,7 @@ var require_trace = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/trace/json/index.js
 var require_json = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = void 0;
@@ -27102,7 +27102,7 @@ var require_json = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transformer@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-transformer/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-transfo_dd401bac847772e2744bf79c7b560808/node_modules/@opentelemetry/otlp-transformer/build/src/index.js
 var require_src$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.JsonTraceSerializer = exports.JsonMetricsSerializer = exports.JsonLogsSerializer = exports.ProtobufTraceSerializer = exports.ProtobufMetricsSerializer = exports.ProtobufLogsSerializer = void 0;
@@ -27151,7 +27151,7 @@ var require_src$4 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/version.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/version.js
 var require_version$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.VERSION = void 0;
@@ -27159,7 +27159,7 @@ var require_version$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/util.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/util.js
 /**
 * Parses headers from config leaving only those that have defined values
 * @param partialHeaders
@@ -27179,7 +27179,7 @@ var init_util = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-http-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-http-configuration.js
 function mergeHeaders(userProvidedHeaders, fallbackHeaders, defaultHeaders) {
 	const requiredHeaders = { ...defaultHeaders() };
 	const headers = {};
@@ -27223,7 +27223,7 @@ var init_otlp_http_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-configuration.js
 function httpAgentFactoryFromOptions(options) {
 	return async (protocol) => {
 		const { Agent } = await (protocol === "http:" ? import("http") : import("https"));
@@ -27252,7 +27252,7 @@ var init_otlp_node_http_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/is-export-retryable.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/is-export-retryable.js
 function isExportRetryable(statusCode) {
 	return [
 		429,
@@ -27272,7 +27272,7 @@ function parseRetryAfterToMills(retryAfter) {
 var init_is_export_retryable = __esmMin((() => {}));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-transport-utils.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-transport-utils.js
 /**
 * Sends data using http
 * @param request
@@ -27349,7 +27349,7 @@ var init_http_transport_utils = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-exporter-transport.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/transport/http-exporter-transport.js
 async function requestFunctionFactory(protocol) {
 	const { request } = await (protocol === "http:" ? import("http") : import("https"));
 	return request;
@@ -27391,7 +27391,7 @@ var init_http_exporter_transport = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/retrying-transport.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/retrying-transport.js
 /**
 * Get a pseudo-random jitter that falls in the range of [-JITTER, +JITTER]
 */
@@ -27446,7 +27446,7 @@ var init_retrying_transport = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-http-export-delegate.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/otlp-http-export-delegate.js
 function createOtlpHttpExportDelegate(options, serializer) {
 	return createOtlpExportDelegate({
 		transport: createRetryingTransport({ transport: createHttpExporterTransport(options) }),
@@ -27462,7 +27462,7 @@ var init_otlp_http_export_delegate = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-env-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/shared-env-configuration.js
 function parseAndValidateTimeoutFromEnv(timeoutEnvVar) {
 	const envTimeout = process.env[timeoutEnvVar]?.trim();
 	if (envTimeout != null && envTimeout !== "") {
@@ -27498,7 +27498,7 @@ var init_shared_env_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-env-configuration.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/otlp-node-http-env-configuration.js
 function getStaticHeadersFromEnv(signalIdentifier) {
 	const signalSpecificRawHeaders = (0, import_src$3.getStringFromEnv)(`OTEL_EXPORTER_OTLP_${signalIdentifier}_HEADERS`);
 	const nonSignalSpecificRawHeaders = (0, import_src$3.getStringFromEnv)("OTEL_EXPORTER_OTLP_HEADERS");
@@ -27564,7 +27564,7 @@ var init_otlp_node_http_env_configuration = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/convert-legacy-node-http-options.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/configuration/convert-legacy-node-http-options.js
 function convertLegacyAgentOptions(config) {
 	if (typeof config.httpAgentOptions === "function") return config.httpAgentOptions;
 	let legacy = config.httpAgentOptions;
@@ -27602,7 +27602,7 @@ var init_convert_legacy_node_http_options = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporter-base@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index-node-http.js
+//#region ../../node_modules/.pnpm/@opentelemetry+otlp-exporte_5fc6b8f5ec6c755c0a356bf1bca1c7f5/node_modules/@opentelemetry/otlp-exporter-base/build/esm/index-node-http.js
 var index_node_http_exports = /* @__PURE__ */ __exportAll({
 	convertLegacyHttpOptions: () => convertLegacyHttpOptions,
 	createOtlpHttpExportDelegate: () => createOtlpHttpExportDelegate,
@@ -27617,7 +27617,7 @@ var init_index_node_http = __esmMin((() => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/OTLPTraceExporter.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/OTLPTraceExporter.js
 var require_OTLPTraceExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27640,7 +27640,7 @@ var require_OTLPTraceExporter = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/node/index.js
 var require_node$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27654,7 +27654,7 @@ var require_node$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/platform/index.js
 var require_platform$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27668,7 +27668,7 @@ var require_platform$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+exporter-trace-otlp-proto@0.205.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+exporter-tra_71f4b78bb33e42b262dd46bc0fbdfcd4/node_modules/@opentelemetry/exporter-trace-otlp-proto/build/src/index.js
 var require_src$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.OTLPTraceExporter = void 0;
@@ -27682,7 +27682,7 @@ var require_src$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
 var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AbstractAsyncHooksContextManager = void 0;
@@ -27828,7 +27828,7 @@ var require_AbstractAsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((e
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
 var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncHooksContextManager = void 0;
@@ -27923,7 +27923,7 @@ var require_AsyncHooksContextManager = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
 var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = void 0;
@@ -28000,7 +28000,7 @@ var require_AsyncLocalStorageContextManager = /* @__PURE__ */ __commonJSMin(((ex
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+context-async-hooks@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+context-asyn_5e97d2bbaa02041bd3061225b1241c62/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
 var require_src$2 = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.AsyncLocalStorageContextManager = exports.AsyncHooksContextManager = void 0;
@@ -29634,7 +29634,7 @@ var require_src$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/config.js
 var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.buildSamplerFromEnv = exports.loadDefaultConfig = void 0;
@@ -29709,7 +29709,7 @@ var require_config = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/utility.js
 var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.reconfigureLimits = exports.DEFAULT_ATTRIBUTE_VALUE_LENGTH_LIMIT = exports.DEFAULT_ATTRIBUTE_COUNT_LIMIT = void 0;
@@ -29737,7 +29737,7 @@ var require_utility = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/BasicTracerProvider-shim.js
 var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BasicTracerProvider = void 0;
@@ -29761,7 +29761,7 @@ var require_BasicTracerProvider_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/BatchSpanProcessor-shim.js
 var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.BatchSpanProcessor = void 0;
@@ -29793,7 +29793,7 @@ var require_BatchSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) =
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/SimpleSpanProcessor-shim.js
 var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SimpleSpanProcessor = void 0;
@@ -29812,7 +29812,7 @@ var require_SimpleSpanProcessor_shim = /* @__PURE__ */ __commonJSMin(((exports) 
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-base@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-ba_d050ffc90c19c039e2b5f22b4207510c/node_modules/@opentelemetry/sdk-trace-base/build/src/index-shim.js
 var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.SamplingDecision = exports.TraceIdRatioBasedSampler = exports.ParentBasedSampler = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.RandomIdGenerator = exports.ConsoleSpanExporter = exports.SimpleSpanProcessor = exports.BatchSpanProcessor = exports.BasicTracerProvider = void 0;
@@ -29895,7 +29895,7 @@ var require_index_shim = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-no_0a7d59b92fae5f99e6fb92790d38674e/node_modules/@opentelemetry/sdk-trace-node/build/src/NodeTracerProvider.js
 var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.NodeTracerProvider = void 0;
@@ -29950,7 +29950,7 @@ var require_NodeTracerProvider = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 
 //#endregion
-//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-node@2.11.0_@opentelemetry+api@1.9.1/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
+//#region ../../node_modules/.pnpm/@opentelemetry+sdk-trace-no_0a7d59b92fae5f99e6fb92790d38674e/node_modules/@opentelemetry/sdk-trace-node/build/src/index.js
 var require_src = /* @__PURE__ */ __commonJSMin(((exports) => {
 	Object.defineProperty(exports, "__esModule", { value: true });
 	exports.TraceIdRatioBasedSampler = exports.SimpleSpanProcessor = exports.SamplingDecision = exports.RandomIdGenerator = exports.ParentBasedSampler = exports.NoopSpanProcessor = exports.InMemorySpanExporter = exports.ConsoleSpanExporter = exports.BatchSpanProcessor = exports.BasicTracerProvider = exports.AlwaysOnSampler = exports.AlwaysOffSampler = exports.NodeTracerProvider = void 0;
@@ -30257,7 +30257,7 @@ async function tryCreate(lockDir, owner) {
 		return "created";
 	} catch (error) {
 		const code = error.code;
-		if (code === "ENOTEMPTY" || code === "EEXIST") return "exists";
+		if (code === "ENOTEMPTY" || code === "EEXIST" || process.platform === "win32" && code === "EPERM" && error.syscall === "rename") return "exists";
 		return await fs.lstat(lockDir).then(() => true, () => false) ? "exists" : error;
 	} finally {
 		await fs.rm(staging, {
