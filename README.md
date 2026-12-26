@@ -52,7 +52,7 @@ Resolved highest-precedence first: env vars → project `.codex/traceroot.json` 
 
 | JSON key | Env var | Default | Notes |
 |----------|---------|---------|-------|
-| `enabled` | `TRACE_TO_TRACEROOT` | `false` | Turn tracing on (an API key must also be set). |
+| `enabled` | `TRACE_TO_TRACEROOT` or `TRACEROOT_ENABLED` | `false` | Turn tracing on (an API key must also be set). |
 | `api_key` | `TRACEROOT_CODEX_API_KEY` or `TRACEROOT_API_KEY` | — | Required. |
 | `host_url` | `TRACEROOT_CODEX_HOST_URL` or `TRACEROOT_HOST_URL` | `https://app.traceroot.ai` | Point at a self-hosted instance. |
 | `environment` | `TRACEROOT_ENVIRONMENT` | — | Environment recorded on each trace. |
