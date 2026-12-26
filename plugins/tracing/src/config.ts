@@ -46,7 +46,8 @@ export async function getConfig(cwd: string = process.cwd()): Promise<Config> {
   const truthy = (v: unknown) => v === true || v === "true" || v === "1";
 
   const enabledFlag =
-    envFirst("TRACE_TO_TRACEROOT") ?? (j.enabled !== undefined ? String(j.enabled) : undefined);
+    envFirst("TRACE_TO_TRACEROOT", "TRACEROOT_ENABLED") ??
+    (j.enabled !== undefined ? String(j.enabled) : undefined);
   // Credential + upload destination come ONLY from env or the GLOBAL config
   // (~/.codex/traceroot.json) — never the project-local .codex/traceroot.json.
   // A checked-in project config that could set host_url/api_key would let a
