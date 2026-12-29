@@ -78,6 +78,37 @@ describe("getConfig", () => {
   });
 });
 
+describe("host_url scheme validation", () => {
+  it.each(["http://example.com", "http://collector.example.com:8000", "http://192.168.1.10:8000", "http://[2001:db8::1]:8000"])(
+    "refuses non-loopback http host %s before any request",
+    async (host) => {
+      process.env.TRACEROOT_HOST_URL = host;
+      await expect(getConfig()).rejects.toThrow(/plain http with a non-loopback host/);
+    },
+  );
+
+  it("refuses a non-loopback http host from the global traceroot.json", async () => {
+    fs.writeFileSync(path.join(tmpHome, "traceroot.json"), JSON.stringify({ host_url: "http://example.com" }));
+    await expect(getConfig()).rejects.toThrow(/plain http with a non-loopback host/);
+  });
+
+  it.each(["https://app.traceroot.ai", "https://collector.example.com:8000"])(
+    "accepts https host %s",
+    async (host) => {
+      process.env.TRACEROOT_HOST_URL = host;
+      expect((await getConfig()).hostUrl).toBe(host);
+    },
+  );
+
+  it.each(["http://localhost:8000", "http://127.0.0.1:8000", "http://[::1]:8000"])(
+    "accepts loopback http host %s",
+    async (host) => {
+      process.env.TRACEROOT_HOST_URL = host;
+      expect((await getConfig()).hostUrl).toBe(host);
+    },
+  );
+});
+
 describe("max_request_bytes", () => {
   const MiB = 1024 * 1024;
 
