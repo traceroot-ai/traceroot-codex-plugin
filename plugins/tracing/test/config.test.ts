@@ -34,6 +34,14 @@ describe("getConfig", () => {
     expect(c.apiKey).toBe("tr-abc");
   });
 
+  it("enabled when TRACEROOT_ENABLED=true and key present (alias)", async () => {
+    process.env.TRACEROOT_ENABLED = "true";
+    process.env.TRACEROOT_API_KEY = "tr-abc";
+    const c = await getConfig();
+    expect(c.enabled).toBe(true);
+    expect(c.apiKey).toBe("tr-abc");
+  });
+
   it("TRACEROOT_CODEX_* overrides plain TRACEROOT_*", async () => {
     process.env.TRACE_TO_TRACEROOT = "true";
     process.env.TRACEROOT_API_KEY = "plain";

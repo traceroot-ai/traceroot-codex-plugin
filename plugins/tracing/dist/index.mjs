@@ -77,7 +77,7 @@ async function getConfig(cwd = process.cwd()) {
 		...projectJson
 	};
 	const truthy = (v) => v === true || v === "true" || v === "1";
-	const enabledFlag = envFirst("TRACE_TO_TRACEROOT") ?? (j.enabled !== void 0 ? String(j.enabled) : void 0);
+	const enabledFlag = envFirst("TRACE_TO_TRACEROOT", "TRACEROOT_ENABLED") ?? (j.enabled !== void 0 ? String(j.enabled) : void 0);
 	const apiKey = envFirst("TRACEROOT_CODEX_API_KEY", "TRACEROOT_API_KEY") ?? globalJson.api_key;
 	const config = {
 		apiKey,
