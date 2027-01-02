@@ -97,6 +97,7 @@ describe("parseRollout", () => {
         payload: {
           type: "reasoning",
           content: [
+            { type: "reasoning_text", text: "" },
             { type: "reasoning_text", text: "Check the transcript shape." },
             { type: "reasoning_text", text: "Then emit the trace." },
           ],

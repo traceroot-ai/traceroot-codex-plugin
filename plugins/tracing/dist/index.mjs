@@ -30858,18 +30858,17 @@ function extractToolError(p) {
 	if (p.aggregated_output != null) return p.aggregated_output;
 	if (typeof p.exit_code === "number") return `Exit code: ${p.exit_code}`;
 }
+/** The text of each content part that has one; empty when `parts` is not a list. */
+function partTexts(parts) {
+	if (!Array.isArray(parts)) return [];
+	return parts.map((p) => p?.text).filter((t) => typeof t === "string");
+}
 function reasoningText(p) {
-	const parts = [];
-	for (const s of p.summary ?? []) if (s?.text) parts.push(s.text);
-	if (typeof p.content === "string") parts.push(p.content);
-	else if (Array.isArray(p.content)) {
-		for (const c of p.content) if (typeof c?.text === "string") parts.push(c.text);
-	}
-	return parts.length ? parts.join("\n") : void 0;
+	const content = typeof p.content === "string" ? [p.content] : partTexts(p.content);
+	return [...partTexts(p.summary), ...content].filter(Boolean).join("\n") || void 0;
 }
 function messageText(content) {
-	if (!Array.isArray(content)) return void 0;
-	const parts = content.filter((c) => typeof c?.text === "string").map((c) => c.text);
+	const parts = partTexts(content);
 	return parts.length ? parts.join("") : void 0;
 }
 /** Image data URLs, in the formats kept whole, among a message's `input_image` content parts. */
