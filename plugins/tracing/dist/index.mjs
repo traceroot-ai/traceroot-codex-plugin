@@ -62,6 +62,30 @@ async function readJson(file) {
 		return {};
 	}
 }
+const LOOPBACK_HOSTS = new Set([
+	"localhost",
+	"127.0.0.1",
+	"::1"
+]);
+/**
+* Refusal reason for a host URL that must not be used, or undefined when it
+* may. The API key is sent to this host as a Bearer token, so plain http to
+* a non-loopback host would put it (and all trace payloads) on the wire in
+* cleartext. That is refused, matching the sibling traceroot integrations:
+* the pi extension (PR #29) and the CLI (PR #390) refuse the same
+* configuration. https on any host, and http to a loopback host (localhost,
+* 127.0.0.1, ::1), stay allowed.
+*/
+function hostUrlRefusal(hostUrl) {
+	let url;
+	try {
+		url = new URL(hostUrl);
+	} catch {
+		return;
+	}
+	const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+	if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(hostname)) return `refusing host_url ${hostUrl}: plain http with a non-loopback host would send the API key and trace payloads in cleartext. Use an https URL, or a loopback http host (localhost, 127.0.0.1, ::1)`;
+}
 function envFirst(...keys) {
 	for (const k of keys) {
 		const v = process.env[k];
@@ -79,9 +103,12 @@ async function getConfig(cwd = process.cwd()) {
 	const truthy = (v) => v === true || v === "true" || v === "1";
 	const enabledFlag = envFirst("TRACE_TO_TRACEROOT") ?? (j.enabled !== void 0 ? String(j.enabled) : void 0);
 	const apiKey = envFirst("TRACEROOT_CODEX_API_KEY", "TRACEROOT_API_KEY") ?? globalJson.api_key;
+	const hostUrl = envFirst("TRACEROOT_CODEX_HOST_URL", "TRACEROOT_HOST_URL") ?? globalJson.host_url ?? "https://app.traceroot.ai";
+	const refusal = hostUrlRefusal(hostUrl);
+	if (refusal) throw new Error(refusal);
 	const config = {
 		apiKey,
-		hostUrl: envFirst("TRACEROOT_CODEX_HOST_URL", "TRACEROOT_HOST_URL") ?? globalJson.host_url ?? "https://app.traceroot.ai",
+		hostUrl,
 		environment: envFirst("TRACEROOT_ENVIRONMENT") ?? j.environment,
 		userId: envFirst("TRACEROOT_CODEX_USER_ID") ?? j.user_id,
 		maxChars: ((n) => Number.isFinite(n) ? n : 2e4)(Number(envFirst("TRACEROOT_CODEX_MAX_CHARS") ?? j.max_chars ?? 2e4)),

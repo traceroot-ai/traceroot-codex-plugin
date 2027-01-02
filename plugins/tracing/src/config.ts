@@ -27,6 +27,36 @@ async function readJson(file: string): Promise<Record<string, unknown>> {
   }
 }
 
+// Plain http to one of these hosts never leaves the machine, so it stays
+// allowed for local development.
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/**
+ * Refusal reason for a host URL that must not be used, or undefined when it
+ * may. The API key is sent to this host as a Bearer token, so plain http to
+ * a non-loopback host would put it (and all trace payloads) on the wire in
+ * cleartext. That is refused, matching the sibling traceroot integrations:
+ * the pi extension (PR #29) and the CLI (PR #390) refuse the same
+ * configuration. https on any host, and http to a loopback host (localhost,
+ * 127.0.0.1, ::1), stay allowed.
+ */
+export function hostUrlRefusal(hostUrl: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(hostUrl);
+  } catch {
+    return undefined;
+  }
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(hostname)) {
+    return (
+      `refusing host_url ${hostUrl}: plain http with a non-loopback host would send the API key ` +
+      "and trace payloads in cleartext. Use an https URL, or a loopback http host (localhost, 127.0.0.1, ::1)"
+    );
+  }
+  return undefined;
+}
+
 function envFirst(...keys: string[]): string | undefined {
   for (const k of keys) {
     const v = process.env[k];
@@ -55,12 +85,18 @@ export async function getConfig(cwd: string = process.cwd()): Promise<Config> {
   const apiKey =
     envFirst("TRACEROOT_CODEX_API_KEY", "TRACEROOT_API_KEY") ?? (globalJson.api_key as string | undefined);
 
+  const hostUrl =
+    envFirst("TRACEROOT_CODEX_HOST_URL", "TRACEROOT_HOST_URL") ??
+    (globalJson.host_url as string | undefined) ??
+    "https://app.traceroot.ai";
+  // Config validation is the refusal point: throwing here stops hook init
+  // (runHook / runDrainer) before any request is built with this host.
+  const refusal = hostUrlRefusal(hostUrl);
+  if (refusal) throw new Error(refusal);
+
   const config: Config = {
     apiKey,
-    hostUrl:
-      envFirst("TRACEROOT_CODEX_HOST_URL", "TRACEROOT_HOST_URL") ??
-      (globalJson.host_url as string | undefined) ??
-      "https://app.traceroot.ai",
+    hostUrl,
     environment: envFirst("TRACEROOT_ENVIRONMENT") ?? (j.environment as string | undefined),
     userId: envFirst("TRACEROOT_CODEX_USER_ID") ?? (j.user_id as string | undefined),
     maxChars: (n => Number.isFinite(n) ? n : 20000)(Number(envFirst("TRACEROOT_CODEX_MAX_CHARS") ?? j.max_chars ?? 20000)),
