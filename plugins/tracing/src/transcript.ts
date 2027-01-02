@@ -42,18 +42,19 @@ function extractToolError(p: EventMsgPayload): string | undefined {
   return undefined;
 }
 
-function reasoningText(p: { summary?: unknown[]; content?: unknown }): string | undefined {
-  const parts: string[] = [];
-  for (const s of (p.summary ?? []) as Array<{ text?: string }>) if (s?.text) parts.push(s.text);
-  if (typeof p.content === "string") parts.push(p.content);
-  return parts.length ? parts.join("\n") : undefined;
+/** The text of each content part that has one; empty when `parts` is not a list. */
+function partTexts(parts: unknown): string[] {
+  if (!Array.isArray(parts)) return [];
+  return (parts as Array<{ text?: unknown } | null>).map((p) => p?.text).filter((t) => typeof t === "string");
+}
+
+function reasoningText(p: { summary?: unknown; content?: unknown }): string | undefined {
+  const content = typeof p.content === "string" ? [p.content] : partTexts(p.content);
+  return [...partTexts(p.summary), ...content].filter(Boolean).join("\n") || undefined;
 }
 
 function messageText(content: unknown): string | undefined {
-  if (!Array.isArray(content)) return undefined;
-  const parts = (content as Array<{ text?: string }>)
-    .filter((c) => typeof c?.text === "string")
-    .map((c) => c.text as string);
+  const parts = partTexts(content);
   return parts.length ? parts.join("") : undefined;
 }
 
