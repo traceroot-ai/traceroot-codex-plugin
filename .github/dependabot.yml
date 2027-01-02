@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # npm is left out: dist/index.mjs is committed, so a dependency bump also
+  # needs a rebuild or `pnpm run lint:dist` fails.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
