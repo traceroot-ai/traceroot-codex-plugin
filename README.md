@@ -111,6 +111,8 @@ A hook that hands its run to the lock holder starts the background drainer descr
 
 Only what appears in your traces is sent to your TraceRoot host: prompts, tool inputs/outputs (which can include commands and file contents), model and token info, and git repo/branch. If your tools handle secrets, their inputs/outputs are part of the trace. With `capture_images` on, screenshots and other images in tool output, and images you attach to prompts, are sent too.
 
+Model replies and reasoning are sent too, including raw reasoning that Codex records but doesn't show by default.
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
